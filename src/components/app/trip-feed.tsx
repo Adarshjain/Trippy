@@ -315,6 +315,7 @@ function NewTripDialog({
               }}
               className="h-10 w-full"
             />
+            <p className="text-xs text-muted-foreground">With dates, the trip gets a section for each day. You can set them later.</p>
           </div>
           <DialogFooter>
             <Button type="submit" disabled={busy || !title.trim()} className="h-10 w-full sm:w-auto">

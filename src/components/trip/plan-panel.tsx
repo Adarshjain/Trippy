@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
+import { DateRangePicker } from "@/components/app/date-range-picker";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -50,7 +51,7 @@ import {
 import { api, errorMessage } from "@/lib/client/http";
 import { fmtDay } from "@/lib/format";
 import { formatDuration } from "@/lib/geo";
-import { blocksOf, byPosition, positionAt, positionAtEnd, type Op } from "@/lib/trip/ops";
+import { blocksOf, byPosition, positionAt, positionAtEnd, setDatesOps, type Op } from "@/lib/trip/ops";
 import { RESERVATION_TYPES, SECTION_COLORS, TRAVEL_MODES, type Block, type BlockType, type ReservationType, type Section, type TravelMode } from "@/lib/trip/types";
 import { BlockCard, sectionLabel } from "./blocks";
 import { locate, type Marker, type SectionView } from "./derived";
@@ -140,6 +141,11 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
   const lists = views.filter((v) => v.section.kind === "list");
   const days = views.filter((v) => v.section.kind === "day");
 
+  const setDates = (start: string | null, end: string | null) => {
+    const s = store.getState();
+    dispatch(setDatesOps({ trip: s.trip, sections: s.sections, blocks: s.blocks, expenses: s.expenses }, start, end, newId));
+  };
+
   const addList = () => {
     const s = store.getState();
     const listSections = s.sections.filter((x) => x.kind === "list").sort(byPosition);
@@ -210,9 +216,16 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
           {days.length ? (
             days.map(render)
           ) : (
-            <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-              {hasDates ? "No days yet." : canEdit ? "Add trip dates at the top to plan day by day." : "No dates have been set for this trip yet."}
-            </p>
+            <div className="space-y-3 rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+              <p>
+                {hasDates
+                  ? "No days yet."
+                  : canEdit
+                    ? "Set the trip dates to get a section for each day. Lists above are for places you haven't put on a day yet."
+                    : "No dates have been set for this trip yet."}
+              </p>
+              {canEdit && !hasDates ? <DateRangePicker start={null} end={null} onChange={setDates} className="h-10" /> : null}
+            </div>
           )}
         </div>
       </div>
