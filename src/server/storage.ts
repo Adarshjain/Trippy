@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 /**
- * Where uploaded attachments live. Local disk by default; Vercel Blob when BLOB_READ_WRITE_TOKEN is set.
+ * Where uploaded attachments live. Local disk by default; Vercel Blob when BLOB_STORE_ID or BLOB_READ_WRITE_TOKEN is set.
  * Files are never linked to directly: downloads go through /api/attachments/:id, which checks trip membership.
  * To use another store (S3, R2, Supabase Storage...), add an implementation of this interface.
  */
@@ -42,25 +42,30 @@ function diskStore(): FileStore {
   };
 }
 
-/** Vercel Blob with private access: files can only be read with the server's token, never by URL alone. */
-function vercelBlobStore(token: string): FileStore {
+/**
+ * Vercel Blob with private access: files can only be read by the server, never by URL alone.
+ * A store added from the Vercel dashboard sets BLOB_STORE_ID and the library signs requests with the
+ * deployment's own identity; older stores set BLOB_READ_WRITE_TOKEN instead. Both work.
+ */
+function vercelBlobStore(token: string | undefined): FileStore {
+  const auth = token ? { token } : {};
   return {
     async put(key, data, mime) {
       assertKey(key);
       const { put } = await import("@vercel/blob");
-      await put(key, Buffer.from(data), { access: "private", contentType: mime, addRandomSuffix: false, token });
+      await put(key, Buffer.from(data), { access: "private", contentType: mime, addRandomSuffix: false, ...auth });
     },
     async get(key) {
       assertKey(key);
       const { get } = await import("@vercel/blob");
-      const res = await get(key, { access: "private", token });
+      const res = await get(key, { access: "private", ...auth });
       if (!res || !res.stream) return null;
       return new Uint8Array(await new Response(res.stream).arrayBuffer());
     },
     async remove(key) {
       assertKey(key);
       const { del } = await import("@vercel/blob");
-      await del(key, { token });
+      await del(key, auth);
     },
   };
 }
@@ -69,7 +74,7 @@ let store: FileStore | undefined;
 export function getFileStore(): FileStore {
   if (!store) {
     const token = process.env.BLOB_READ_WRITE_TOKEN;
-    store = token ? vercelBlobStore(token) : diskStore();
+    store = token || process.env.BLOB_STORE_ID ? vercelBlobStore(token) : diskStore();
   }
   return store;
 }

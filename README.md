@@ -45,7 +45,7 @@ Copy `.env.example` to `.env.local` and fill in what you need. Every setting is 
 | `GOOGLE_MAPS_SERVER_KEY` | Real place search, details, photos, routes (Places API (New) and Routes API) |
 | `NEXT_PUBLIC_GOOGLE_MAPS_KEY` | The real map in the browser (Maps JavaScript API) |
 | `NEXT_PUBLIC_GOOGLE_MAP_ID` | Optional custom map style |
-| `BLOB_READ_WRITE_TOKEN` | Attachments in a private Vercel Blob store instead of the local folder |
+| `BLOB_STORE_ID` or `BLOB_READ_WRITE_TOKEN` | Attachments in a private Vercel Blob store instead of the local folder |
 
 Keys go in `.env.local` (never committed) and in the host's environment settings.
 
@@ -70,7 +70,7 @@ Place details are cached in the database for 25 days and routes for 30 days, whi
    DATABASE_URL="postgres://..." npm run db:migrate
    ```
    Run it again after pulling a change that adds a file under `drizzle/`.
-4. Add a Blob store in Vercel (Storage tab). It sets `BLOB_READ_WRITE_TOKEN` for you.
+4. Add a private Blob store in Vercel (Storage tab) and connect it to the project. It sets `BLOB_STORE_ID` for you.
 5. Add the Google settings and `APP_URL`, then redeploy.
 
 The local test sign-in is switched off automatically in production.
