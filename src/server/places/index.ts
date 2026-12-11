@@ -1,0 +1,97 @@
+import "server-only";
+import { eq, inArray } from "drizzle-orm";
+import type { PlaceDetails, PlaceInfo } from "@/lib/trip/types";
+import { getDb, schema } from "../db";
+import { googleProvider } from "./google";
+import { mockProvider } from "./mock";
+import type { MapsProvider, PlaceRecord } from "./types";
+
+/** Google lets place ids be stored indefinitely but other place data only briefly, so details are re-fetched. */
+const FRESH_MS = 25 * 24 * 60 * 60 * 1000;
+
+let cached: MapsProvider | undefined;
+export function getMaps(): MapsProvider {
+  if (cached) return cached;
+  const key = process.env.GOOGLE_MAPS_SERVER_KEY;
+  cached = key ? googleProvider(key) : mockProvider();
+  return cached;
+}
+
+const providerOf = (placeId: string) => (placeId.startsWith("mock:") ? "mock" : "google");
+
+type Row = typeof schema.places.$inferSelect;
+const toInfo = (r: Row): PlaceInfo => ({
+  id: r.id,
+  name: r.name,
+  address: r.address,
+  lat: r.lat,
+  lng: r.lng,
+  details: (r.details as PlaceDetails | null) ?? null,
+});
+const isFresh = (r: Row) => r.fetchedAt !== null && Date.now() - r.fetchedAt.getTime() < FRESH_MS;
+
+export async function savePlace(rec: PlaceRecord, opts: { fetched: boolean }) {
+  const db = await getDb();
+  const values = {
+    id: rec.id,
+    provider: providerOf(rec.id),
+    name: rec.name,
+    address: rec.address,
+    lat: rec.lat,
+    lng: rec.lng,
+    details: (rec.details ?? null) as Record<string, unknown> | null,
+    fetchedAt: opts.fetched ? new Date() : null,
+  };
+  if (opts.fetched) {
+    const set = { name: values.name, address: values.address, lat: values.lat, lng: values.lng, details: values.details, fetchedAt: values.fetchedAt };
+    await db.insert(schema.places).values(values).onConflictDoUpdate({ target: schema.places.id, set });
+  } else {
+    // Imported data never overwrites something we already fetched from the provider.
+    await db.insert(schema.places).values(values).onConflictDoNothing();
+  }
+}
+
+/** A place with full details, served from the cache when fresh. */
+export async function getPlace(placeId: string, opts?: { sessionToken?: string }): Promise<PlaceInfo | null> {
+  const db = await getDb();
+  const row = (await db.select().from(schema.places).where(eq(schema.places.id, placeId)).limit(1))[0];
+  const maps = getMaps();
+  const canFetch = maps.id === providerOf(placeId);
+  if (row && (isFresh(row) || !canFetch)) return toInfo(row);
+  if (!canFetch) return null;
+  try {
+    const rec = await maps.details(placeId, opts);
+    if (!rec) return row ? toInfo(row) : null;
+    await savePlace(rec, { fetched: true });
+    return { ...rec };
+  } catch (err) {
+    console.error("Place details failed", err);
+    return row ? toInfo(row) : null;
+  }
+}
+
+/** Cached rows for many places at once. Never calls the provider; missing ids are simply absent. */
+export async function getCachedPlaces(ids: string[]): Promise<Record<string, PlaceInfo>> {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return {};
+  const db = await getDb();
+  const rows = await db.select().from(schema.places).where(inArray(schema.places.id, unique));
+  return Object.fromEntries(rows.map((r) => [r.id, toInfo(r)]));
+}
+
+/** Ids among `ids` whose cached details are missing or too old and that the current provider can refresh. */
+export async function stalePlaceIds(ids: string[]): Promise<string[]> {
+  const unique = [...new Set(ids)].filter((id) => providerOf(id) === getMaps().id);
+  if (!unique.length) return [];
+  const db = await getDb();
+  const rows = await db.select().from(schema.places).where(inArray(schema.places.id, unique));
+  const fresh = new Set(rows.filter(isFresh).map((r) => r.id));
+  return unique.filter((id) => !fresh.has(id));
+}
+
+export async function photoRefKnown(placeId: string, ref: string) {
+  const db = await getDb();
+  const row = (await db.select().from(schema.places).where(eq(schema.places.id, placeId)).limit(1))[0];
+  const photos = (row?.details as PlaceDetails | null)?.photos ?? [];
+  return photos.some((p) => p.ref === ref);
+}

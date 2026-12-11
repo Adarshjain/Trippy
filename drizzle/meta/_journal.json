@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797004985239,
+      "tag": "0000_material_anthem",
+      "breakpoints": true
+    }
+  ]
+}
