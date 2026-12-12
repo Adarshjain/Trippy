@@ -235,8 +235,8 @@ export function TripTopBar({ floating, shown = true }: { floating?: boolean; sho
     <div
       inert={floating && !shown}
       className={cn(
-        "flex items-center gap-1.5 border-b bg-background px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 lg:hidden",
-        floating && "absolute inset-x-0 top-0 z-30 shadow-[0_4px_16px_rgb(27_39_56/0.08)] transition duration-200",
+        "z-30 flex items-center gap-1.5 border-b bg-background px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 lg:hidden",
+        floating ? "fixed inset-x-0 top-0 shadow-[0_4px_16px_rgb(27_39_56/0.08)] transition duration-200" : "sticky top-0",
         floating && !shown && "pointer-events-none -translate-y-full opacity-0",
       )}
     >

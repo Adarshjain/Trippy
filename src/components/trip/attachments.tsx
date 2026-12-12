@@ -91,7 +91,7 @@ export function Attachments({ blockId, editable }: { blockId: string; editable: 
             }}
           />
           <Button variant="secondary" className="h-11 px-4 text-sm font-semibold" disabled={busy} onClick={() => input.current?.click()}>
-            {busy ? <Loader2 className="animate-spin" /> : <Paperclip />} {busy ? "Uploading…" : "Attach a file"}
+            {busy ? <Loader2 className="animate-spin" /> : <Paperclip />} {busy ? "Uploading…" : "Attach a PDF or photo"}
           </Button>
         </>
       ) : null}

@@ -9,6 +9,7 @@ import {
   Bike,
   Car,
   Check,
+  ChevronDown,
   Clock,
   Footprints,
   GripVertical,
@@ -47,7 +48,7 @@ import type { Block, ChecklistData, ChecklistItem, NoteData, PlaceData, Reservat
 import { Attachments } from "./attachments";
 import { canEditBlock, locate, useRoutes, type Leg } from "./derived";
 import { ReservationDialog } from "./reservation-dialog";
-import { RESERVATION_META, summarize } from "./reservations";
+import { RESERVATION_META, summarize, type DayBooking } from "./reservations";
 import { RichText } from "./rich-text";
 import { newId, useTrip, useTripStore } from "./store";
 
@@ -413,83 +414,110 @@ function ChecklistBlock({ block, editable, patch, controls }: InnerProps) {
     setItems([...items.slice(0, index + 1), item, ...items.slice(index + 1)]);
     focusItem(item.id);
   };
+  const itemText = "col-start-1 row-start-1 min-w-0 py-[9px] text-base leading-[22px] break-words whitespace-pre-wrap";
 
   return (
-    <div className={cn("flex items-start gap-3 py-2.5 pl-3.5", controls ? "pr-1" : "pr-3.5")}>
-      <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-secondary">
-        <ListChecks className="size-4" />
-      </span>
-      <div className="min-w-0 flex-1 space-y-1.5">
-        <div className="flex items-center gap-2">
-          <Input
-            value={data.title ?? ""}
-            onChange={(e) => patch({ title: e.target.value }, "title")}
-            readOnly={!editable}
-            placeholder="Checklist"
-            aria-label="Checklist title"
-            maxLength={200}
-            className="h-7 rounded-md border-transparent bg-transparent px-1 font-semibold shadow-none focus-visible:border-input dark:bg-transparent"
-          />
-          {items.length ? (
-            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-              {done}/{items.length}
-            </span>
-          ) : null}
-        </div>
-        <ul className="space-y-0.5">
-          {items.map((item, i) => (
-            <li key={item.id} className="flex items-center gap-2">
+    <div className="pt-2 pb-1.5">
+      <div className={cn("flex items-center gap-3 pl-3.5", controls ? "pr-1" : "pr-3.5")}>
+        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-secondary">
+          <ListChecks className="size-4" />
+        </span>
+        <input
+          value={data.title ?? ""}
+          onChange={(e) => patch({ title: e.target.value }, "title")}
+          readOnly={!editable}
+          placeholder="Checklist"
+          aria-label="Checklist title"
+          maxLength={200}
+          className="h-10 min-w-0 flex-1 truncate rounded-md bg-transparent text-base font-semibold outline-none placeholder:text-muted-foreground/70 focus-visible:ring-3 focus-visible:ring-ring/40"
+        />
+        {items.length ? (
+          <span
+            className={cn(
+              "shrink-0 rounded-full px-2 py-0.5 text-[12.5px] font-bold tabular-nums",
+              done === items.length ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground",
+            )}
+            aria-label={`${done} of ${items.length} done`}
+          >
+            {done}/{items.length}
+          </span>
+        ) : null}
+        {controls}
+      </div>
+      {/* Items use the card's full width, and long ones wrap instead of being cut off. */}
+      <ul className="pr-1 pl-1.5">
+        {items.map((item, i) => (
+          <li key={item.id} className="flex items-start">
+            <label className="grid size-10 shrink-0 place-items-center">
               <Checkbox
                 checked={item.done}
                 disabled={!editable}
                 aria-label={item.text || "Checklist item"}
                 onCheckedChange={(v) => setItems(items.map((x) => (x.id === item.id ? { ...x, done: Boolean(v) } : x)))}
+                className="size-[22px] rounded-md [&_svg]:size-4"
               />
-              <Input
-                id={`chk-${item.id}`}
-                value={item.text}
-                readOnly={!editable}
-                placeholder="To do"
-                aria-label="Checklist item text"
-                maxLength={500}
-                onChange={(e) => setItems(items.map((x) => (x.id === item.id ? { ...x, text: e.target.value } : x)), `item:${item.id}`)}
-                onKeyDown={(e) => {
-                  if (!editable) return;
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addAfter(i);
-                  } else if (e.key === "Backspace" && !item.text) {
-                    e.preventDefault();
-                    setItems(items.filter((x) => x.id !== item.id));
-                    if (items[i - 1]) focusItem(items[i - 1].id);
-                  }
-                }}
-                className={cn(
-                  "h-7 flex-1 rounded-md border-transparent bg-transparent px-1 shadow-none focus-visible:border-input dark:bg-transparent",
-                  item.done && "text-muted-foreground line-through",
-                )}
-              />
-              {editable ? (
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="text-muted-foreground"
-                  aria-label="Remove item"
-                  onClick={() => setItems(items.filter((x) => x.id !== item.id))}
-                >
-                  <X />
-                </Button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-        {editable ? (
-          <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => addAfter(items.length - 1)}>
-            <Plus /> Add item
-          </Button>
-        ) : null}
-      </div>
-      {controls}
+            </label>
+            {editable ? (
+              <div className="grid min-w-0 flex-1">
+                {/* An invisible copy of the text gives the box its height, so it grows as you type. */}
+                <span aria-hidden="true" className={cn(itemText, "invisible")}>
+                  {item.text || "To do"}{" "}
+                </span>
+                <textarea
+                  id={`chk-${item.id}`}
+                  value={item.text}
+                  rows={1}
+                  placeholder="To do"
+                  aria-label="Checklist item text"
+                  maxLength={500}
+                  enterKeyHint="next"
+                  onChange={(e) => setItems(items.map((x) => (x.id === item.id ? { ...x, text: e.target.value.replace(/\n/g, " ") } : x)), `item:${item.id}`)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addAfter(i);
+                    } else if (e.key === "Backspace" && !item.text) {
+                      e.preventDefault();
+                      setItems(items.filter((x) => x.id !== item.id));
+                      if (items[i - 1]) focusItem(items[i - 1].id);
+                    }
+                  }}
+                  className={cn(
+                    itemText,
+                    "resize-none overflow-hidden rounded-md bg-transparent outline-none placeholder:text-muted-foreground/70 focus-visible:ring-3 focus-visible:ring-ring/40",
+                    item.done && "text-muted-foreground line-through",
+                  )}
+                />
+              </div>
+            ) : (
+              <p className={cn(itemText, "flex-1", item.done && "text-muted-foreground line-through")}>{item.text}</p>
+            )}
+            {editable ? (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-10 shrink-0 text-muted-foreground/70"
+                aria-label="Remove item"
+                onClick={() => setItems(items.filter((x) => x.id !== item.id))}
+              >
+                <X className="size-4" />
+              </Button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {editable ? (
+        <button
+          type="button"
+          onClick={() => addAfter(items.length - 1)}
+          className="ml-1.5 flex h-10 items-center rounded-full pr-4 text-[15px] font-semibold text-primary-strong outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <span className="grid size-10 place-items-center">
+            <Plus className="size-[18px]" />
+          </span>
+          Add item
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -530,5 +558,76 @@ function ReservationBlock({ block, editable, patch, controls }: InnerProps) {
       {controls}
       {editing ? <ReservationDialog type={type} initial={block.data} open onOpenChange={setEditing} onSave={(data) => patch(data)} /> : null}
     </div>
+  );
+}
+
+/** The bookings that happen on a day, listed at the top of its card. Tap one for its details and files. */
+export function DayBookings({ bookings }: { bookings: DayBooking[] }) {
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  return (
+    <ul aria-label="Bookings on this day" className="overflow-hidden rounded-t-[17px] border-b border-border/70 bg-secondary/45">
+      {bookings.map((b) => (
+        <DayBookingRow key={b.key} booking={b} open={openKey === b.key} onToggle={() => setOpenKey((k) => (k === b.key ? null : b.key))} />
+      ))}
+    </ul>
+  );
+}
+
+function DayBookingRow({ booking, open, onToggle }: { booking: DayBooking; open: boolean; onToggle: () => void }) {
+  const { block } = booking;
+  const editable = useTrip((s) => canEditBlock(s, block));
+  const dispatch = useTrip((s) => s.dispatch);
+  const [editing, setEditing] = useState(false);
+  const type = block.type as ReservationType;
+  const meta = RESERVATION_META[type];
+  const s = summarize(block);
+  return (
+    <li className="border-t border-border/60 first:border-t-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="flex min-h-12 w-full items-center gap-3 py-2 pr-2.5 pl-3.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+      >
+        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary-strong">
+          <meta.icon className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{booking.title}</span>
+        <span className="shrink-0 text-[13px] font-medium text-muted-foreground">{booking.tag}</span>
+        <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
+      </button>
+      {open ? (
+        <div className="space-y-1.5 pr-3.5 pb-3 pl-[54px]">
+          {s.title !== booking.title ? <p className="text-sm font-medium">{s.title}</p> : null}
+          {s.lines.map((line) => (
+            <p key={line} className="text-sm text-muted-foreground">
+              {line}
+            </p>
+          ))}
+          {s.confirmation ? (
+            <p className="text-sm">
+              <span className="text-muted-foreground">Confirmation </span>
+              <span className="font-mono select-all">{s.confirmation}</span>
+            </p>
+          ) : null}
+          {s.notes ? <p className="text-sm whitespace-pre-wrap">{s.notes}</p> : null}
+          <Attachments blockId={block.id} editable={editable} />
+          {editable ? (
+            <Button variant="ghost" className="-ml-3 h-10 gap-1.5 px-3 text-sm font-semibold text-primary-strong" onClick={() => setEditing(true)}>
+              <Pencil className="size-4" /> Edit {meta.label.toLowerCase()}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {editing ? (
+        <ReservationDialog
+          type={type}
+          initial={block.data}
+          open
+          onOpenChange={setEditing}
+          onSave={(data) => dispatch([{ t: "block.update", id: block.id, patch: { data } }])}
+        />
+      ) : null}
+    </li>
   );
 }

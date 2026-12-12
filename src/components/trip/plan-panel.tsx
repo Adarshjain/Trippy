@@ -53,11 +53,11 @@ import { fmtDayHead } from "@/lib/format";
 import { formatDuration } from "@/lib/geo";
 import { blocksOf, byPosition, positionAt, positionAtEnd, setDatesOps, type Op } from "@/lib/trip/ops";
 import { RESERVATION_TYPES, SECTION_COLORS, TRAVEL_MODES, type Block, type BlockType, type ReservationType, type Section, type TravelMode } from "@/lib/trip/types";
-import { BlockCard, sectionLabel } from "./blocks";
+import { BlockCard, DayBookings, sectionLabel } from "./blocks";
 import { locate, type Marker, type SectionView } from "./derived";
 import { PlaceSearch, type PickedPlace } from "./place-search";
 import { ReservationDialog } from "./reservation-dialog";
-import { RESERVATION_META } from "./reservations";
+import { bookingsByDay, RESERVATION_META, type DayBooking } from "./reservations";
 import { RichText } from "./rich-text";
 import { newId, useTrip, useTripStore } from "./store";
 
@@ -84,6 +84,16 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
     for (const v of views) for (const b of v.blocks) map.set(b.id, b);
     return map;
   }, [views]);
+
+  /** Bookings shown on the days they happen, wherever in the plan they are kept. */
+  const bookings = useMemo(
+    () =>
+      bookingsByDay(
+        views.map((v) => v.section),
+        views.flatMap((v) => v.blocks),
+      ),
+    [views],
+  );
 
   const setOrder = (next: Record<string, string[]> | null) => {
     dragRef.current = next;
@@ -176,6 +186,7 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
         key={v.section.id}
         view={{ ...v, blocks }}
         markers={markers}
+        bookings={bookings[v.section.id]}
         collapsed={Boolean(collapsed[v.section.id])}
         onToggle={() => setCollapsed((c) => ({ ...c, [v.section.id]: !c[v.section.id] }))}
         prev={v.section.kind === "list" ? group[i - 1]?.section : undefined}
@@ -250,6 +261,7 @@ function DragPreview({ block }: { block: Block }) {
 function SectionCard({
   view,
   markers,
+  bookings,
   collapsed,
   onToggle,
   prev,
@@ -257,6 +269,7 @@ function SectionCard({
 }: {
   view: SectionView;
   markers: Marker[];
+  bookings?: DayBooking[];
   collapsed: boolean;
   onToggle: () => void;
   prev?: Section;
@@ -493,14 +506,15 @@ function SectionCard({
             />
           ) : null}
           <div className={cn("mt-2 rounded-[18px] border bg-card transition-colors", isOver && "border-primary/60")}>
+            {bookings?.length ? <DayBookings bookings={bookings} /> : null}
             <SortableContext items={blocks.map((b) => b.id)} strategy={verticalListSortingStrategy}>
-              <ul className={cn("overflow-hidden rounded-t-[17px]", !canContribute && "rounded-b-[17px]", !blocks.length && "hidden")}>
+              <ul className={cn("overflow-hidden rounded-t-[17px]", bookings?.length && "rounded-t-none", !canContribute && "rounded-b-[17px]", !blocks.length && "hidden")}>
                 {blocks.map((b) => (
                   <BlockCard key={b.id} block={b} section={section} number={numbers[b.id]} />
                 ))}
               </ul>
             </SortableContext>
-            {!blocks.length && !canContribute ? <p className="px-3.5 py-4 text-sm text-muted-foreground">Nothing here yet.</p> : null}
+            {!blocks.length && !bookings?.length && !canContribute ? <p className="px-3.5 py-4 text-sm text-muted-foreground">Nothing here yet.</p> : null}
             {canContribute ? (
               <div className={cn("flex items-center", blocks.length > 0 && "border-t border-dashed border-dash")}>
                 <PlaceSearch

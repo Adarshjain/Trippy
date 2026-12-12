@@ -49,17 +49,34 @@ function Editor({ maps }: { maps: MapConfig }) {
   /** On phones: has the plan been scrolled past the banner, so the small bar should slide in? */
   const [scrolled, setScrolled] = useState(false);
   const scroller = useRef<HTMLElement>(null);
+  /** Where the page was scrolled to when the phone switched to the map, to come back to the same spot. */
+  const leftAt = useRef<{ tab: Tab; y: number } | null>(null);
   const views = useSectionViews();
   const markers = useMarkers(views);
   const routes = useSectionRoutes(views, markers);
 
   const fit = useCallback(() => store.setState((s) => ({ fitRequest: s.fitRequest + 1 })), [store]);
+  // Phones scroll the page itself (so the browser's pull-to-refresh works); wide screens scroll the plan column.
   const show = (next: Tab) => {
-    if (next !== "map" && tab !== "map" && next !== tab) scroller.current?.scrollTo({ top: 0 });
+    if (next === tab) return;
+    if (desktop) {
+      if (next !== "map") scroller.current?.scrollTo({ top: 0 });
+    } else if (next === "map") {
+      leftAt.current = { tab, y: window.scrollY };
+    }
+    const back = !desktop && tab === "map" && leftAt.current?.tab === next ? leftAt.current.y : 0;
     setTab(next);
     if (next === "map") fit();
-    requestAnimationFrame(() => setScrolled((scroller.current?.scrollTop ?? 0) > PAST_BANNER));
+    else if (!desktop) requestAnimationFrame(() => window.scrollTo({ top: back }));
   };
+
+  useEffect(() => {
+    if (desktop) return;
+    const onScroll = () => setScrolled(window.scrollY > PAST_BANNER);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [desktop]);
 
   // A trip that has never had a photo looked up gets one from its name.
   useEffect(() => {
@@ -129,15 +146,14 @@ function Editor({ maps }: { maps: MapConfig }) {
   return (
     <RoutesContext.Provider value={routes}>
       <TripChrome>
-        <div className="flex h-dvh flex-col overflow-hidden bg-background">
+        <div className={cn("flex flex-col bg-background lg:h-dvh lg:overflow-hidden", tab === "map" ? "h-dvh overflow-hidden" : "min-h-dvh")}>
           {tab !== "plan" ? <TripTopBar /> : null}
           <div className="flex min-h-0 flex-1">
             <div className={cn("relative flex min-w-0 flex-col lg:w-[min(46%,40rem)] lg:shrink-0", !desktop && tab === "map" ? "hidden" : "flex-1 lg:flex-none")}>
               {tab === "plan" ? <TripTopBar floating shown={scrolled} /> : null}
               <main
                 ref={scroller}
-                onScroll={(e) => setScrolled(e.currentTarget.scrollTop > PAST_BANNER)}
-                className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+                className="min-h-0 flex-1 lg:overflow-y-auto lg:overscroll-contain"
               >
                 <TripDesktopBar />
                 <div className={cn(tab !== "plan" && "hidden lg:block")}>
@@ -170,7 +186,7 @@ function Editor({ maps }: { maps: MapConfig }) {
             </div>
 
             <div className={cn("min-w-0 flex-1 lg:py-4 lg:pr-4", !mapVisible && "hidden")}>
-              <div className="relative size-full overflow-hidden bg-secondary lg:rounded-3xl lg:border">
+              <div data-no-pull className="relative size-full overflow-hidden bg-secondary lg:rounded-3xl lg:border">
                 <MapPanel markers={markers} config={maps} visible={mapVisible} />
                 {markers.length > 1 ? (
                   <Button variant="secondary" size="icon" className="absolute top-3 right-3 size-11 bg-card shadow-[0_2px_10px_rgb(27_39_56/0.18)] hover:bg-card" aria-label="Show all places" onClick={fit}>
@@ -184,25 +200,31 @@ function Editor({ maps }: { maps: MapConfig }) {
 
           {!desktop ? <PlaceDetails desktop={false} number={numberOf} /> : null}
 
-          <nav className="grid grid-cols-3 gap-2 border-t bg-card px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden" aria-label="Trip sections">
-            {TABS.map((t) => {
-              const active = tab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => show(t.id)}
-                  className={cn(
-                    "flex h-12 items-center justify-center gap-2 rounded-full text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
-                    active ? "bg-primary-soft font-bold text-primary-strong" : "font-semibold text-muted-foreground",
-                  )}
-                >
-                  <t.icon className="size-5" />
-                  {t.label}
-                </button>
-              );
-            })}
+          {/* Phones: a small floating switcher, so the plan keeps the whole screen. */}
+          <nav
+            className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 flex justify-center lg:hidden"
+            aria-label="Trip sections"
+          >
+            <div className="pointer-events-auto flex gap-0.5 rounded-full border bg-card/95 p-1 shadow-[0_6px_24px_rgb(27_39_56/0.22)] backdrop-blur">
+              {TABS.map((t) => {
+                const active = tab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => show(t.id)}
+                    className={cn(
+                      "relative flex h-9 items-center justify-center gap-1.5 rounded-full px-3.5 text-[13px] outline-none transition-colors before:absolute before:-inset-y-1.5 before:inset-x-0 focus-visible:ring-3 focus-visible:ring-ring/50",
+                      active ? "bg-primary font-bold text-primary-foreground" : "font-semibold text-muted-foreground",
+                    )}
+                  >
+                    <t.icon className="size-4" />
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
           </nav>
         </div>
       </TripChrome>
