@@ -84,20 +84,24 @@ function Details({ block, section, number }: { block: Block; section: Section; n
   const [showHours, setShowHours] = useState(false);
 
   // Places brought in by an import only have a name and position until someone opens them.
+  // The same goes for places added with only the basics: their hours and rating are fetched when someone looks.
+  const incomplete = !details || details.partial === true;
   useEffect(() => {
-    if (!placeId || details || !isMember) return;
+    if (!placeId || !incomplete || !isMember) return;
     let live = true;
     api<{ place: PlaceInfo }>(`/api/places/${encodeURIComponent(placeId)}`)
       .then((r) => {
         if (!live) return;
         if (r.place.details) mergePlaces({ [r.place.id]: r.place });
-        else setFailed(true);
+        // Still incomplete after asking: the allowance is used up. Asking again on every render would loop.
+        if (!r.place.details || r.place.details.partial) setFailed(true);
       })
       .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [placeId, details, isMember, mergePlaces]);
+    // `failed` is not a dependency: it only stops the effect below from running a second time for this place.
+  }, [placeId, incomplete, isMember, mergePlaces]);
 
   const loading = Boolean(placeId && !details && isMember && !failed);
 
@@ -125,6 +129,13 @@ function Details({ block, section, number }: { block: Block; section: Section; n
                 src={`/api/places/photo?trip=${tripId}&place=${encodeURIComponent(placeId ?? "")}&ref=${encodeURIComponent(p.ref)}&w=640${share}`}
                 alt={`${loc.name}, photo ${i + 1}`}
                 loading={i === 0 ? "eager" : "lazy"}
+                onError={(e) => {
+                  // The saved address of a photo can stop working: ask once for a new one.
+                  const img = e.currentTarget;
+                  if (img.dataset.retried) return;
+                  img.dataset.retried = "1";
+                  img.src = `${img.src}&fresh=1`;
+                }}
                 className="size-full bg-muted object-cover"
               />
               {p.attribution ? (

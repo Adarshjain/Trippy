@@ -371,7 +371,20 @@ function PlaceThumb({ src, onSelect }: { src: string | null; onSelect: () => voi
     >
       {src && failed !== src ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(src)} className="size-full object-cover" />
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={(e) => {
+            // The saved address of a photo can stop working: ask once for a new one before giving up.
+            const img = e.currentTarget;
+            if (img.dataset.retried) return setFailed(src);
+            img.dataset.retried = "1";
+            img.src = `${src}&fresh=1`;
+          }}
+          className="size-full object-cover"
+        />
       ) : (
         <MapPin className="size-5" />
       )}

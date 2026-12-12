@@ -18,6 +18,9 @@ interface Suggestion {
   secondary: string;
 }
 
+/** Suggestions already fetched in this tab, by what was typed and roughly where. */
+const remembered = new Map<string, Suggestion[]>();
+
 export type PickedPlace = { place: PlaceInfo } | { customName: string };
 
 /**
@@ -48,7 +51,7 @@ export function PlaceSearch({
   /** The highlighted row; Enter picks it. */
   const [selected, setSelected] = useState(CUSTOM);
   const [picking, setPicking] = useState(false);
-  const debounced = useDebounced(query.trim(), 250);
+  const debounced = useDebounced(query.trim(), 300);
   // One token per search session groups the keystrokes and the final lookup into one billed session.
   const session = useRef(nanoid());
   const biasRef = useRef(bias);
@@ -65,11 +68,24 @@ export function PlaceSearch({
       params.set("lat", String(b.lat));
       params.set("lng", String(b.lng));
     }
+    const show = (list: Suggestion[]) => {
+      setFetched({ q: debounced, list });
+      // Highlight the best match, so Enter adds the real place rather than a bare name.
+      setSelected(list[0]?.placeId ?? CUSTOM);
+    };
+    // Every request for suggestions can be billed, so an answer already seen is reused (deleting a letter, retyping).
+    const key = `${debounced.toLowerCase()}|${b ? `${b.lat.toFixed(1)},${b.lng.toFixed(1)}` : ""}`;
+    const seen = remembered.get(key);
+    if (seen) {
+      // Deferred a tick so it lands like a network answer rather than inside the effect.
+      const t = setTimeout(() => show(seen));
+      return () => clearTimeout(t);
+    }
     api<{ suggestions: Suggestion[] }>(`/api/places/autocomplete?${params}`, { signal: ctrl.signal })
       .then((r) => {
-        setFetched({ q: debounced, list: r.suggestions });
-        // Highlight the best match, so Enter adds the real place rather than a bare name.
-        setSelected(r.suggestions[0]?.placeId ?? CUSTOM);
+        if (remembered.size > 300) remembered.clear();
+        remembered.set(key, r.suggestions);
+        show(r.suggestions);
       })
       .catch(() => {
         if (!ctrl.signal.aborted) setFetched({ q: debounced, list: [] });
@@ -92,8 +108,15 @@ export function PlaceSearch({
   const pick = async (s: Suggestion) => {
     setPicking(true);
     try {
-      const { place } = await api<{ place: PlaceInfo }>(`/api/places/${encodeURIComponent(s.placeId)}?token=${session.current}`);
+      // What the suggestion showed goes along, so the place can still be added if the lookup itself is refused.
+      const params = new URLSearchParams({ token: session.current, name: s.primary, addr: s.secondary });
+      const { place, pending } = await api<{ place: PlaceInfo; pending?: boolean }>(`/api/places/${encodeURIComponent(s.placeId)}?${params}`);
+      if (pending && search) {
+        toast.error("Couldn't find where that is just now. Try again later.");
+        return;
+      }
       onPick({ place });
+      if (pending) toast.message("Added without a map pin for now", { description: "The limit for looking places up is used up. The pin appears once it resets." });
       reset();
     } catch (err) {
       toast.error(errorMessage(err));

@@ -242,6 +242,10 @@ export interface PlaceDetails {
   weekdayText?: string[];
   photos?: { ref: string; attribution?: string }[];
   summary?: string;
+  /** True while only the basics are known: hours, rating, phone and website have not been asked for yet. */
+  partial?: boolean;
+  /** When the hours, rating, phone and website were last fetched (ISO time). */
+  fullAt?: string;
 }
 export interface PlaceInfo {
   id: string;

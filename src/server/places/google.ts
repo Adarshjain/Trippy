@@ -1,6 +1,6 @@
 import "server-only";
 import type { OpeningPeriod, PlaceDetails, TravelMode } from "@/lib/trip/types";
-import type { LatLng, MapsProvider, PlaceRecord, RouteLeg, Suggestion } from "./types";
+import type { LatLng, MapsProvider, PlaceLevel, PlaceRecord, RouteLeg, Suggestion } from "./types";
 
 /**
  * Google Maps Platform: Places API (New) and Routes API, called server-side so the key never
@@ -10,20 +10,17 @@ import type { LatLng, MapsProvider, PlaceRecord, RouteLeg, Suggestion } from "./
 const PLACES = "https://places.googleapis.com/v1";
 const ROUTES = "https://routes.googleapis.com";
 
-const DETAIL_FIELDS = [
-  "id",
-  "displayName",
-  "formattedAddress",
-  "location",
-  "types",
-  "rating",
-  "userRatingCount",
-  "websiteUri",
-  "internationalPhoneNumber",
-  "googleMapsUri",
-  "regularOpeningHours",
-  "photos",
-].join(",");
+/**
+ * A lookup is billed at the highest tier among the fields it asks for, and each tier has its own free monthly allowance
+ * (largest for the lowest tier). So a place is first loaded with just what it takes to put it on the map, and the costly
+ * extras (hours, rating, phone, website) are asked for separately, only when they will be shown.
+ */
+/** Lowest tier: where the place is, what kind of place it is, and which photos it has. */
+const BASIC_FIELDS = ["id", "formattedAddress", "location", "types", "photos"];
+/** Middle tier. Only needed when we don't already know the name (it normally comes from the search suggestion). */
+const NAME_FIELD = "displayName";
+/** Top tier. Asking for any of these makes the whole call a top-tier one, so the rest ride along for free. */
+const FULL_FIELDS = [...BASIC_FIELDS, NAME_FIELD, "rating", "userRatingCount", "websiteUri", "internationalPhoneNumber", "regularOpeningHours"];
 const SEARCH_FIELDS = ["id", "displayName", "formattedAddress", "location", "types"].map((f) => `places.${f}`).join(",");
 
 const MODE: Record<TravelMode, string> = { drive: "DRIVE", walk: "WALK", bicycle: "BICYCLE", transit: "TRANSIT" };
@@ -38,31 +35,41 @@ type GPlace = {
   userRatingCount?: number;
   websiteUri?: string;
   internationalPhoneNumber?: string;
-  googleMapsUri?: string;
   regularOpeningHours?: { periods?: OpeningPeriod[]; weekdayDescriptions?: string[] };
   photos?: { name: string; authorAttributions?: { displayName?: string }[] }[];
 };
 
-function toRecord(p: GPlace, full: boolean): PlaceRecord {
-  const details: PlaceDetails | null = full
-    ? {
-        rating: p.rating,
-        ratingCount: p.userRatingCount,
-        website: p.websiteUri,
-        phone: p.internationalPhoneNumber,
-        mapsUrl: p.googleMapsUri,
-        types: p.types,
-        periods: p.regularOpeningHours?.periods,
-        weekdayText: p.regularOpeningHours?.weekdayDescriptions,
-        photos: p.photos?.slice(0, 5).map((ph) => ({
-          ref: ph.name,
-          attribution: ph.authorAttributions?.[0]?.displayName,
-        })),
-      }
-    : null;
+/** A link that opens the place in Google Maps. Built here rather than asked for, which would cost a higher tier. */
+const mapsLink = (id: string, name: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}&query_place_id=${encodeURIComponent(id)}`;
+
+function toRecord(p: GPlace, level: PlaceLevel | "search", knownName?: string): PlaceRecord {
+  const name = p.displayName?.text ?? knownName ?? "Unnamed place";
+  const basics: PlaceDetails = {
+    mapsUrl: mapsLink(p.id, name),
+    types: p.types,
+    photos: p.photos?.slice(0, 5).map((ph) => ({
+      ref: ph.name,
+      attribution: ph.authorAttributions?.[0]?.displayName,
+    })),
+  };
+  const details: PlaceDetails | null =
+    level === "full"
+      ? {
+          ...basics,
+          rating: p.rating,
+          ratingCount: p.userRatingCount,
+          website: p.websiteUri,
+          phone: p.internationalPhoneNumber,
+          periods: p.regularOpeningHours?.periods,
+          weekdayText: p.regularOpeningHours?.weekdayDescriptions,
+          fullAt: new Date().toISOString(),
+        }
+      : level === "basic"
+        ? { ...basics, partial: true }
+        : null;
   return {
     id: p.id,
-    name: p.displayName?.text ?? "Unnamed place",
+    name,
     address: p.formattedAddress ?? null,
     lat: p.location?.latitude ?? null,
     lng: p.location?.longitude ?? null,
@@ -151,12 +158,12 @@ export function googleProvider(key: string): MapsProvider {
     },
 
     async details(placeId, opts) {
+      const level = opts?.level ?? "full";
       const qs = opts?.sessionToken ? `?sessionToken=${encodeURIComponent(opts.sessionToken)}` : "";
+      const fields = level === "full" ? FULL_FIELDS : opts?.name ? BASIC_FIELDS : [...BASIC_FIELDS, NAME_FIELD];
       try {
-        const p = await call<GPlace>(`${PLACES}/places/${encodeURIComponent(placeId)}${qs}`, {
-          fieldMask: DETAIL_FIELDS,
-        });
-        return toRecord(p, true);
+        const p = await call<GPlace>(`${PLACES}/places/${encodeURIComponent(placeId)}${qs}`, { fieldMask: fields.join(",") });
+        return toRecord(p, level, opts?.name);
       } catch (err) {
         if (String(err).includes("(404)")) return null;
         throw err;
@@ -179,7 +186,7 @@ export function googleProvider(key: string): MapsProvider {
             : null),
         },
       });
-      return (data.places ?? []).map((p) => toRecord(p, false));
+      return (data.places ?? []).map((p) => toRecord(p, "search"));
     },
 
     async photoUrl(ref, maxWidth) {

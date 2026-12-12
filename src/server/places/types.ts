@@ -20,6 +20,9 @@ export interface PlaceRecord {
   details: PlaceDetails | null;
 }
 
+/** How much to ask for about a place: "basic" is enough to put it on the map; "full" adds hours, rating, phone and website. */
+export type PlaceLevel = "basic" | "full";
+
 export interface RouteLeg {
   distanceMeters: number;
   durationSeconds: number;
@@ -34,7 +37,8 @@ export interface RouteLeg {
 export interface MapsProvider {
   readonly id: "google" | "mock";
   autocomplete(query: string, opts: { sessionToken?: string; bias?: LatLng }): Promise<Suggestion[]>;
-  details(placeId: string, opts?: { sessionToken?: string }): Promise<PlaceRecord | null>;
+  /** `name`, when already known from the search suggestion, saves asking for it. Throws when the provider can't be asked. */
+  details(placeId: string, opts?: { sessionToken?: string; level?: PlaceLevel; name?: string }): Promise<PlaceRecord | null>;
   /** Best matches for free text, e.g. "Senso-ji, Tokyo". */
   textSearch(query: string, opts?: { bias?: LatLng; limit?: number }): Promise<PlaceRecord[]>;
   /** A short-lived image URL for a stored photo reference, or null. */

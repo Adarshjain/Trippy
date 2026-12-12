@@ -77,7 +77,8 @@ export function mockProvider(): MapsProvider {
         .map((r) => ({ placeId: r.id, primary: r.name, secondary: r.address ?? "" }));
     },
     async details(placeId) {
-      return RECORDS.find((r) => r.id === placeId) ?? null;
+      const rec = RECORDS.find((r) => r.id === placeId);
+      return rec ? { ...rec, details: { ...rec.details, fullAt: new Date().toISOString() } } : null;
     },
     async textSearch(query, opts) {
       return search(query).slice(0, opts?.limit ?? 3);

@@ -142,8 +142,7 @@ export function TripFeed({ user, initialTrips }: { user: Viewer; initialTrips: T
           <CoverCredit cover={t.cover} className="relative z-10 max-w-full" />
           <div className="flex w-full flex-col gap-1 rounded-[16px] border border-white/20 bg-[rgb(16_24_40/0.42)] px-3.5 pt-2.5 pb-3 text-white shadow-[0_4px_18px_rgb(0_0_0/0.18)] backdrop-blur-md backdrop-saturate-150 lg:rounded-[18px] lg:px-4">
             <h3 className="font-heading text-xl leading-tight font-bold tracking-tight lg:text-[22px]">
-              {/* The link is stretched over the whole card; the credit and menu sit above it. */}
-              <Link href={`/trip/${t.id}`} className="line-clamp-2 outline-none after:absolute after:inset-0">
+              <Link href={`/trip/${t.id}`} className="line-clamp-2 outline-none">
                 {t.title}
               </Link>
             </h3>
@@ -153,6 +152,8 @@ export function TripFeed({ user, initialTrips }: { user: Viewer; initialTrips: T
             </div>
           </div>
         </div>
+        {/* Makes the whole card open the trip. It can't be stretched from the title: the frosted panel would clip it. The credit and menu sit above it. */}
+        <Link href={`/trip/${t.id}`} aria-hidden tabIndex={-1} className="absolute inset-0 z-[5]" />
         {canEdit(t.role) ? (
           <DropdownMenu>
             <DropdownMenuTrigger
