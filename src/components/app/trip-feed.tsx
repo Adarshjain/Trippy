@@ -120,33 +120,37 @@ export function TripFeed({ user, initialTrips }: { user: Viewer; initialTrips: T
     return (
       <li
         key={t.id}
-        className="relative flex flex-col overflow-hidden rounded-[22px] border bg-card text-card-foreground shadow-[0_6px_20px_rgb(27_39_56/0.06)] transition-shadow hover:shadow-[0_10px_28px_rgb(27_39_56/0.12)] has-[h3>a:focus-visible]:ring-3 has-[h3>a:focus-visible]:ring-ring/60 lg:rounded-3xl dark:shadow-none"
+        className="relative isolate flex h-56 flex-col justify-between overflow-hidden rounded-[22px] border bg-card p-2.5 shadow-[0_6px_20px_rgb(27_39_56/0.06)] transition-shadow hover:shadow-[0_10px_28px_rgb(27_39_56/0.12)] has-[h3>a:focus-visible]:ring-3 has-[h3>a:focus-visible]:ring-ring/60 lg:h-64 lg:rounded-3xl dark:shadow-none"
       >
-        <div className="relative h-31 lg:h-39">
+        {/* The photo fills the whole card; the details sit on a frosted panel over its lower edge. */}
+        <div className="absolute inset-0 -z-10">
           <TripCover cover={t.cover} seed={t.id} title={t.title} />
-          <div className="absolute top-2.5 left-2.5 flex max-w-[calc(100%-4.25rem)] flex-wrap gap-1.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white py-[5px] pr-[11px] pl-[9px] text-[12.5px] leading-4 font-bold text-[#1b2738]">
-              <span className={cn("size-2 rounded-full", DOT[moment.tone])} />
-              {moment.label}
-            </span>
-            {t.role !== "owner" ? (
-              <span className="inline-flex items-center rounded-full bg-[rgb(16_24_40/0.72)] px-2.5 py-[5px] text-[12px] leading-4 font-semibold text-white">
-                {ROLE_LABEL[t.role]}
-              </span>
-            ) : null}
-          </div>
-          <CoverCredit cover={t.cover} className="absolute right-2 bottom-2 z-10 max-w-[calc(100%-1rem)]" />
+          <div className="absolute inset-x-0 bottom-0 h-2/3 bg-linear-to-t from-[rgb(12_18_30/0.55)] to-transparent" />
         </div>
-        <div className="flex flex-col gap-1 px-4 pt-3 pb-3.5 lg:px-[18px] lg:pt-3.5 lg:pb-4">
-          <h3 className="font-heading text-xl leading-tight font-bold tracking-tight lg:text-[22px]">
-            {/* The link is stretched over the whole card; the credit and menu sit above it. */}
-            <Link href={`/trip/${t.id}`} className="line-clamp-2 outline-none after:absolute after:inset-0">
-              {t.title}
-            </Link>
-          </h3>
-          <div className="flex items-center justify-between gap-3">
-            <span className="min-w-0 truncate text-sm text-muted-foreground">{facts.join(" · ")}</span>
-            <PeopleStack people={t.people} total={t.memberCount} />
+        <div className="flex max-w-[calc(100%-3rem)] flex-wrap gap-1.5">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white py-[5px] pr-[11px] pl-[9px] text-[12.5px] leading-4 font-bold text-[#1b2738]">
+            <span className={cn("size-2 rounded-full", DOT[moment.tone])} />
+            {moment.label}
+          </span>
+          {t.role !== "owner" ? (
+            <span className="inline-flex items-center rounded-full bg-[rgb(16_24_40/0.72)] px-2.5 py-[5px] text-[12px] leading-4 font-semibold text-white">
+              {ROLE_LABEL[t.role]}
+            </span>
+          ) : null}
+        </div>
+        <div className="flex flex-col items-end gap-1.5">
+          <CoverCredit cover={t.cover} className="relative z-10 max-w-full" />
+          <div className="flex w-full flex-col gap-1 rounded-[16px] border border-white/20 bg-[rgb(16_24_40/0.42)] px-3.5 pt-2.5 pb-3 text-white shadow-[0_4px_18px_rgb(0_0_0/0.18)] backdrop-blur-md backdrop-saturate-150 lg:rounded-[18px] lg:px-4">
+            <h3 className="font-heading text-xl leading-tight font-bold tracking-tight lg:text-[22px]">
+              {/* The link is stretched over the whole card; the credit and menu sit above it. */}
+              <Link href={`/trip/${t.id}`} className="line-clamp-2 outline-none after:absolute after:inset-0">
+                {t.title}
+              </Link>
+            </h3>
+            <div className="flex items-center justify-between gap-3">
+              <span className="min-w-0 truncate text-sm text-white/85">{facts.join(" · ")}</span>
+              <PeopleStack people={t.people} total={t.memberCount} ring="border-white/80" />
+            </div>
           </div>
         </div>
         {canEdit(t.role) ? (

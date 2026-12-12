@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { handler, readJson, requireUser } from "@/server/api";
 import { getDb, schema } from "@/server/db";
-import { getPlace, stalePlaceIds } from "@/server/places";
+import { getPlace, PlaceLookupError, stalePlaceIds } from "@/server/places";
 import type { PlaceInfo } from "@/lib/trip/types";
 import { placeIdsOf, requireRole } from "@/server/trips";
 
@@ -25,12 +25,23 @@ export const POST = handler(async (request: Request) => {
   const stale = await stalePlaceIds(placeIdsOf(rows));
   const places: Record<string, PlaceInfo> = {};
   let failed = 0;
+  let limited = false;
   for (const id of stale.slice(0, BATCH)) {
-    const place = await getPlace(id);
-    if (place?.details) places[id] = place;
-    else failed++;
+    try {
+      const place = await getPlace(id, { strict: true });
+      if (place?.details) places[id] = place;
+      else failed++;
+    } catch (err) {
+      if (!(err instanceof PlaceLookupError)) throw err;
+      failed++;
+      // The day's allowance is gone: asking for the rest would only fail the same way.
+      if (err.reason === "limit") {
+        limited = true;
+        break;
+      }
+    }
   }
   // If nothing could be refreshed, stop asking; the provider is probably unavailable.
-  const remaining = failed === Math.min(stale.length, BATCH) ? 0 : Math.max(0, stale.length - BATCH);
+  const remaining = limited || failed === Math.min(stale.length, BATCH) ? 0 : Math.max(0, stale.length - BATCH);
   return NextResponse.json({ places, remaining });
 });

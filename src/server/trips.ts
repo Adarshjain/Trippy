@@ -68,6 +68,11 @@ export function placeIdsOf(blockRows: { type: string; data: Record<string, unkno
   for (const b of blockRows) {
     const id = b.data?.placeId;
     if ((b.type === "place" || b.type === "lodging" || b.type === "restaurant") && typeof id === "string" && id) ids.push(id);
+    // Bus, train and boat stops picked from the place search.
+    for (const key of ["fromPlaceId", "toPlaceId"] as const) {
+      const stop = b.data?.[key];
+      if (typeof stop === "string" && stop) ids.push(stop);
+    }
   }
   return ids;
 }

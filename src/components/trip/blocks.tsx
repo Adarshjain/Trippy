@@ -44,10 +44,11 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { fmtDay, fmtMoney, fmtTimeRange } from "@/lib/format";
+import { TimeField } from "@/components/ui/time-field";
+import { fmtDay, fmtMoney } from "@/lib/format";
+import { fmtVisitAt } from "@/lib/trip/zones";
 import { formatDistance, formatDuration } from "@/lib/geo";
 import { hoursWarning, weekdayOf } from "@/lib/trip/hours";
 import { blocksOf, positionAtEnd, sortedSections } from "@/lib/trip/ops";
@@ -57,6 +58,7 @@ import { canEditBlock, locate, useRoutes, type Leg } from "./derived";
 import { CostDialog } from "./money";
 import { ReservationDialog } from "./reservation-dialog";
 import { costOf, RESERVATION_META, summarize, type DayBooking } from "./reservations";
+import { useTimeCtx } from "./zones";
 import { RichText } from "./rich-text";
 import { newId, useTrip, useTripStore } from "./store";
 
@@ -394,7 +396,8 @@ function PlaceBlock({
   const data = block.data as PlaceData;
   const loc = locate(block, places);
   const warning = section.kind === "day" ? hoursWarning(loc.place?.details?.periods, section.date, data.startTime, data.endTime) : null;
-  const time = fmtTimeRange(data.startTime, data.endTime);
+  const times = useTimeCtx();
+  const time = fmtVisitAt(section.kind === "day" ? section.date : null, data.startTime, data.endTime, loc.lat !== null && loc.lng !== null ? { lat: loc.lat, lng: loc.lng } : null, times);
   const cost = costOf(block);
   const visited = data.visited === true;
   // Google lists Monday first; our weekday numbers start on Sunday.
@@ -498,11 +501,11 @@ function TimePopover({
         <div className="grid grid-cols-2 gap-2">
           <div className="space-y-1">
             <Label htmlFor="time-start">Starts</Label>
-            <Input id="time-start" type="time" value={s} onChange={(ev) => setS(ev.target.value)} className="h-9" />
+            <TimeField id="time-start" value={s} onChange={setS} className="h-9" aria-label="Start time" />
           </div>
           <div className="space-y-1">
             <Label htmlFor="time-end">Ends</Label>
-            <Input id="time-end" type="time" value={e} onChange={(ev) => setE(ev.target.value)} className="h-9" disabled={!s} />
+            <TimeField id="time-end" value={e} onChange={setE} className="h-9" disabled={!s} aria-label="End time" />
           </div>
         </div>
         <div className="flex justify-between gap-2">
@@ -694,7 +697,9 @@ function ReservationBlock({ block, editable, patch, controls }: InnerProps) {
   const [editing, setEditing] = useState(false);
   const type = block.type as ReservationType;
   const meta = RESERVATION_META[type];
-  const s = summarize(block);
+  const times = useTimeCtx();
+  const places = useTrip((st) => st.places);
+  const s = summarize(block, { ctx: times, places });
   return (
     <div className={cn("flex items-start gap-3 py-2.5 pl-3.5", controls ? "pr-1" : "pr-3.5")}>
       <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary-strong">
@@ -748,7 +753,11 @@ function DayBookingRow({ booking, open, onToggle }: { booking: DayBooking; open:
   const [editing, setEditing] = useState(false);
   const type = block.type as ReservationType;
   const meta = RESERVATION_META[type];
-  const s = summarize(block);
+  const times = useTimeCtx();
+  const places = useTrip((st) => st.places);
+  const s = summarize(block, { ctx: times, places });
+  // A time somewhere else comes as "there · here"; the viewer's own time goes on a second line.
+  const [there, here] = booking.tag.split(" · ");
   return (
     <li className="border-t border-border/60 first:border-t-0">
       <button
@@ -760,8 +769,13 @@ function DayBookingRow({ booking, open, onToggle }: { booking: DayBooking; open:
         <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary-strong">
           <meta.icon className="size-4" />
         </span>
-        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{booking.title}</span>
-        <span className="shrink-0 text-[13px] font-medium text-muted-foreground">{booking.tag}</span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline gap-2">
+            <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{booking.title}</span>
+            <span className="shrink-0 text-[13px] font-medium text-muted-foreground">{there}</span>
+          </span>
+          {here ? <span className="block truncate text-right text-xs text-muted-foreground">{here}</span> : null}
+        </span>
         <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
       </button>
       {open ? (

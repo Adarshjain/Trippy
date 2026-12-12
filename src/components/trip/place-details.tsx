@@ -7,7 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/client/http";
-import { fmtMoney, fmtTimeRange } from "@/lib/format";
+import { fmtMoney } from "@/lib/format";
+import { fmtVisitAt } from "@/lib/trip/zones";
+import { useTimeCtx } from "./zones";
 import { hoursWarning, weekdayOf } from "@/lib/trip/hours";
 import type { Block, PlaceData, PlaceInfo, Section } from "@/lib/trip/types";
 import { Attachments } from "./attachments";
@@ -71,6 +73,7 @@ function Details({ block, section, number }: { block: Block; section: Section; n
   const canEditTrip = useTrip((s) => s.canEdit);
   const tripCurrency = useTrip((s) => s.trip.currency);
   const [costOpen, setCostOpen] = useState(false);
+  const times = useTimeCtx();
   const cost = costOf(block);
   const visited = block.data.visited === true;
   const data = block.data as PlaceData;
@@ -107,7 +110,7 @@ function Details({ block, section, number }: { block: Block; section: Section; n
   // Google lists Monday first; our weekday numbers start on Sunday.
   const todayText = details?.weekdayText?.[(today + 6) % 7];
   const warning = section.kind === "day" ? hoursWarning(details?.periods, section.date, data.startTime, data.endTime) : null;
-  const time = fmtTimeRange(data.startTime, data.endTime);
+  const time = fmtVisitAt(section.kind === "day" ? section.date : null, data.startTime, data.endTime, loc.lat !== null && loc.lng !== null ? { lat: loc.lat, lng: loc.lng } : null, times);
   const mapsUrl =
     details?.mapsUrl ?? (loc.lat !== null && loc.lng !== null ? `https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lng}` : null);
 

@@ -1,5 +1,6 @@
 import { BedDouble, Bus, Car, Plane, Sailboat, Ship, TrainFront, Utensils, type LucideIcon } from "lucide-react";
-import { fmtDateTime, fmtMoney, fmtShort, fmtTime } from "@/lib/format";
+import { fmtDay, fmtMoney, fmtShort } from "@/lib/format";
+import { fmtRangeAt, fmtTimeAt, NO_ZONES, type TimeCtx, type Where } from "@/lib/trip/zones";
 import {
   RESERVATION_TYPES,
   type Block,
@@ -42,21 +43,39 @@ interface Summary {
   notes?: string;
 }
 
+/** What the time-zone-aware labels need: the viewer's and the trip's zones, and the places the bookings point at. */
+export interface TimeEnv {
+  ctx: TimeCtx;
+  places: Record<string, PlaceInfo>;
+}
+const PLAIN: TimeEnv = { ctx: NO_ZONES, places: {} };
+
+const spot = (p: { lat: number | null; lng: number | null } | null | undefined): Where | null =>
+  p && typeof p.lat === "number" && typeof p.lng === "number" ? { lat: p.lat, lng: p.lng } : null;
+const spotOf = (placeId: string | null | undefined, env: TimeEnv) => (placeId ? spot(env.places[placeId]) : null);
+
+/** "Wed, Mar 10 · 2:30pm", with the viewer's own time added when it differs from the time there. */
+function dateTimeAt(v: string | null | undefined, where: Where | null, env: TimeEnv) {
+  if (!v) return "";
+  const [d, t] = v.split("T");
+  return t ? `${fmtDay(d)} · ${fmtTimeAt(v, where, env.ctx)}` : fmtDay(d);
+}
+
 /** Title and detail lines for a reservation card. */
-export function summarize(block: Block): Summary {
-  const s = summarizeBase(block);
+export function summarize(block: Block, env: TimeEnv = PLAIN): Summary {
+  const s = summarizeBase(block, env);
   const cost = costOf(block);
   return cost ? { ...s, lines: [...s.lines, `Cost ${fmtMoney(cost.amount, cost.currency)}`] } : s;
 }
 
-function summarizeBase(block: Block): Summary {
+function summarizeBase(block: Block, env: TimeEnv = PLAIN): Summary {
   const type = block.type as ReservationType;
   const label = RESERVATION_META[type].label;
   if (type === "restaurant") {
     const d = block.data as RestaurantData;
     return {
       title: d.name || label,
-      lines: [[d.at ? fmtDateTime(d.at) : "", d.partySize ? `Table for ${d.partySize}` : ""].filter(Boolean).join(" · "), d.address ?? ""].filter(Boolean),
+      lines: [[d.at ? dateTimeAt(d.at, spotOf(d.placeId, env), env) : "", d.partySize ? `Table for ${d.partySize}` : ""].filter(Boolean).join(" · "), d.address ?? ""].filter(Boolean),
       confirmation: d.confirmation,
       notes: d.notes,
     };
@@ -68,8 +87,8 @@ function summarizeBase(block: Block): Summary {
     return {
       title: [name || label, route].filter(Boolean).join(" · "),
       lines: [
-        d.departAt ? `Departs ${fmtDateTime(d.departAt)}${d.from ? ` · ${d.from.city || d.from.name}` : ""}` : "",
-        d.arriveAt ? `Arrives ${fmtDateTime(d.arriveAt)}${d.to ? ` · ${d.to.city || d.to.name}` : ""}` : "",
+        d.departAt ? `Departs ${dateTimeAt(d.departAt, spot(d.from), env)}${d.from ? ` · ${d.from.city || d.from.name}` : ""}` : "",
+        d.arriveAt ? `Arrives ${dateTimeAt(d.arriveAt, spot(d.to), env)}${d.to ? ` · ${d.to.city || d.to.name}` : ""}` : "",
       ].filter(Boolean),
       confirmation: d.confirmation,
       notes: d.notes,
@@ -85,8 +104,8 @@ function summarizeBase(block: Block): Summary {
     return {
       title: d.company || label,
       lines: [
-        d.pickUpAt || d.pickUpLocation ? `Pick-up ${[fmtDateTime(d.pickUpAt), d.pickUpLocation].filter(Boolean).join(" · ")}` : "",
-        d.dropOffAt || d.dropOffLocation ? `Drop-off ${[fmtDateTime(d.dropOffAt), d.dropOffLocation].filter(Boolean).join(" · ")}` : "",
+        d.pickUpAt || d.pickUpLocation ? `Pick-up ${[dateTimeAt(d.pickUpAt, null, env), d.pickUpLocation].filter(Boolean).join(" · ")}` : "",
+        d.dropOffAt || d.dropOffLocation ? `Drop-off ${[dateTimeAt(d.dropOffAt, null, env), d.dropOffLocation].filter(Boolean).join(" · ")}` : "",
       ].filter(Boolean),
       confirmation: d.confirmation,
       notes: d.notes,
@@ -97,7 +116,10 @@ function summarizeBase(block: Block): Summary {
   const name = [d.carrier, d.number].filter(Boolean).join(" ");
   return {
     title: [name || label, route].filter(Boolean).join(" · "),
-    lines: [d.departAt ? `Departs ${fmtDateTime(d.departAt)}` : "", d.arriveAt ? `Arrives ${fmtDateTime(d.arriveAt)}` : ""].filter(Boolean),
+    lines: [
+      d.departAt ? `Departs ${dateTimeAt(d.departAt, spotOf(d.fromPlaceId, env), env)}` : "",
+      d.arriveAt ? `Arrives ${dateTimeAt(d.arriveAt, spotOf(d.toPlaceId, env), env)}` : "",
+    ].filter(Boolean),
     confirmation: d.confirmation,
     notes: d.notes,
   };
@@ -122,7 +144,7 @@ const timeOf = (v: string | null | undefined) => (v && v.length > 10 ? v.slice(1
  * Which bookings belong on which day, by day section id. Bookings usually live in a list ("Flights", "Hotels");
  * this is what puts each one on the days it happens as well. A booking kept inside a day isn't repeated on that day.
  */
-export function bookingsByDay(sections: Section[], blocks: Block[]): Record<string, DayBooking[]> {
+export function bookingsByDay(sections: Section[], blocks: Block[], env: TimeEnv = PLAIN): Record<string, DayBooking[]> {
   const dayId = new Map<string, string>();
   for (const s of sections) if (s.kind === "day" && s.date) dayId.set(s.date, s.id);
   const out: Record<string, DayBooking[]> = {};
@@ -134,16 +156,17 @@ export function bookingsByDay(sections: Section[], blocks: Block[]): Record<stri
     (out[id] ??= []).push({ key: `${block.id}:${what}`, block, title, tag, sort: `${time || "00:00"}|${block.position}` });
   };
   /** A leg with a start and an end: on its departure day, and on its arrival day too when that is a later one. */
-  const leg = (block: Block, title: string, departAt?: string | null, arriveAt?: string | null) => {
+  const at = (v: string | null | undefined, where: Where | null) => (v ? fmtTimeAt(v, where, env.ctx) : "");
+  const leg = (block: Block, title: string, departAt: string | null | undefined, arriveAt: string | null | undefined, fromSpot: Where | null, toSpot: Where | null) => {
     const from = dayOf(departAt);
     const to = dayOf(arriveAt);
     const depart = timeOf(departAt);
     const arrive = timeOf(arriveAt);
-    if (from) {
-      const range = depart ? (arrive && to === from ? `${fmtTime(depart)} – ${fmtTime(arrive)}` : `Departs ${fmtTime(depart)}`) : "Departs";
+    if (from && departAt) {
+      const range = depart ? (arrive && arriveAt && to === from ? fmtRangeAt(departAt, fromSpot, arriveAt, toSpot, env.ctx) : `Departs ${at(departAt, fromSpot)}`) : "Departs";
       add(block, from, "depart", title, range, depart);
     }
-    if (to && to !== from) add(block, to, "arrive", title, arrive ? `Arrives ${fmtTime(arrive)}` : "Arrives", arrive);
+    if (to && to !== from) add(block, to, "arrive", title, arrive ? `Arrives ${at(arriveAt, toSpot)}` : "Arrives", arrive);
   };
 
   for (const block of blocks) {
@@ -152,7 +175,7 @@ export function bookingsByDay(sections: Section[], blocks: Block[]): Record<stri
     if (block.type === "flight") {
       const d = block.data as FlightData;
       const route = d.from && d.to ? `${d.from.iata} → ${d.to.iata}` : [d.airline, d.flightNumber].filter(Boolean).join(" ");
-      leg(block, route || label, d.departAt, d.arriveAt);
+      leg(block, route || label, d.departAt, d.arriveAt, spot(d.from), spot(d.to));
     } else if (block.type === "lodging") {
       const d = block.data as LodgingData;
       const title = d.name || label;
@@ -167,19 +190,19 @@ export function bookingsByDay(sections: Section[], blocks: Block[]): Record<stri
       }
     } else if (block.type === "restaurant") {
       const d = block.data as RestaurantData;
-      const at = timeOf(d.at);
-      add(block, dayOf(d.at), "at", d.name || label, at ? fmtTime(at) : "Table booked", at);
+      const time = timeOf(d.at);
+      add(block, dayOf(d.at), "at", d.name || label, time ? at(d.at, spotOf(d.placeId, env)) : "Table booked", time);
     } else if (block.type === "rentalCar") {
       const d = block.data as RentalCarData;
       const title = d.company || label;
       const pick = timeOf(d.pickUpAt);
       const drop = timeOf(d.dropOffAt);
-      add(block, dayOf(d.pickUpAt), "pick", title, pick ? `Pick-up ${fmtTime(pick)}` : "Pick-up", pick);
-      add(block, dayOf(d.dropOffAt), "drop", title, drop ? `Drop-off ${fmtTime(drop)}` : "Drop-off", drop);
+      add(block, dayOf(d.pickUpAt), "pick", title, pick ? `Pick-up ${at(d.pickUpAt, null)}` : "Pick-up", pick);
+      add(block, dayOf(d.dropOffAt), "drop", title, drop ? `Drop-off ${at(d.dropOffAt, null)}` : "Drop-off", drop);
     } else {
       const d = block.data as TransitData;
       const route = d.from && d.to ? `${d.from} → ${d.to}` : [d.carrier, d.number].filter(Boolean).join(" ");
-      leg(block, route || label, d.departAt, d.arriveAt);
+      leg(block, route || label, d.departAt, d.arriveAt, spotOf(d.fromPlaceId, env), spotOf(d.toPlaceId, env));
     }
   }
   for (const list of Object.values(out)) list.sort((a, b) => (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0));

@@ -71,6 +71,7 @@ import { BlockCard, DayBookings, LegChip, sectionLabel, SelectionContext } from 
 import { directionsUrl, locate, useRoutes, type Marker, type SectionView } from "./derived";
 import { PlaceSearch, type PickedPlace } from "./place-search";
 import { ReservationDialog } from "./reservation-dialog";
+import { useTimeCtx } from "./zones";
 import { bookingsByDay, isReservation, RESERVATION_META, type DayBooking } from "./reservations";
 import { RichText } from "./rich-text";
 import { newId, useTrip, useTripStore } from "./store";
@@ -137,6 +138,8 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
+  const times = useTimeCtx();
+  const bookingPlaces = useTrip((s) => s.places);
   const blockById = useMemo(() => {
     const map = new Map<string, Block>();
     for (const v of views) for (const b of v.blocks) map.set(b.id, b);
@@ -149,8 +152,9 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
       bookingsByDay(
         views.map((v) => v.section),
         views.flatMap((v) => v.blocks),
+        { ctx: times, places: bookingPlaces },
       ),
-    [views],
+    [views, times, bookingPlaces],
   );
 
   const setOrder = (next: Record<string, string[]> | null) => {

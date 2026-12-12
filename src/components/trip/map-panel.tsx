@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { AdvancedMarker, APIProvider, ColorScheme, Map as GoogleMap, Polyline, useMap } from "@vis.gl/react-google-maps";
-import { BedDouble, Layers, Loader2, LocateFixed, MapPin, Plus, Star, X } from "lucide-react";
+import { BedDouble, Bus, Layers, Loader2, LocateFixed, MapPin, Plus, Ship, Star, TrainFront, X } from "lucide-react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -55,10 +55,11 @@ export function MapPanel({ markers, stays, config, visible }: { markers: Marker[
 }
 
 /** Where you are staying: a bed in a dark circle, so it reads apart from the numbered stops. */
-function StayPin() {
+function StayPin({ kind }: { kind: Stay["kind"] }) {
+  const Icon = kind === "stay" ? BedDouble : kind === "bus" ? Bus : kind === "train" ? TrainFront : Ship;
   return (
     <span className="grid size-7 place-items-center rounded-full bg-foreground text-background shadow-md ring-2 ring-white">
-      <BedDouble className="size-4" />
+      <Icon className="size-4" />
     </span>
   );
 }
@@ -121,8 +122,8 @@ function GoogleView({ markers, stays, lines, mapId, visible }: { markers: Marker
           </AdvancedMarker>
         ))}
         {stays.map((s) => (
-          <AdvancedMarker key={s.blockId} position={{ lat: s.lat, lng: s.lng }} title={s.name} zIndex={500}>
-            <StayPin />
+          <AdvancedMarker key={s.key} position={{ lat: s.lat, lng: s.lng }} title={s.name} zIndex={500}>
+            <StayPin kind={s.kind} />
           </AdvancedMarker>
         ))}
         {me ? (
@@ -378,11 +379,11 @@ function SketchMap({ markers, stays, lines }: { markers: Marker[]; stays: Stay[]
           {stays.map((s) => {
             const { x, y } = project(s);
             return (
-              <g key={s.blockId} transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`}>
+              <g key={s.key} transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`}>
                 <title>{s.name}</title>
                 <rect x={-22} y={-22} width={44} height={44} rx={12} className="fill-foreground" stroke="white" strokeWidth={5} />
                 <text textAnchor="middle" dominantBaseline="central" className="fill-background" fontSize={20} fontWeight={700}>
-                  H
+                  {s.kind === "stay" ? "H" : s.kind === "bus" ? "B" : s.kind === "train" ? "T" : "F"}
                 </text>
               </g>
             );

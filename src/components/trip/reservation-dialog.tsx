@@ -2,17 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { addDays, format, parseISO } from "date-fns";
-import { Check, ChevronDown, Loader2, Plane, Search, X } from "lucide-react";
+import { Check, ChevronDown, Loader2, MapPin, Plane, Search, X } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { DateTimeField } from "@/components/ui/time-field";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/client/http";
 import { useDebounced } from "@/lib/client/hooks";
-import { fmtDateTime } from "@/lib/format";
+import { fmtDateTime, fmtTime } from "@/lib/format";
 import { parseFlightNumber, type Airline, type FlightLookup, type TrainLookup } from "@/lib/trip/lookup";
 import type { Airport, Cost, ReservationType } from "@/lib/trip/types";
 import { CostFields, parseCost } from "./money";
@@ -22,7 +23,9 @@ import { useTrip } from "./store";
 
 type Field =
   | { key: string; label: string; kind: "text" | "date" | "datetime"; placeholder?: string; half?: boolean }
-  | { key: string; label: string; kind: "airport"; half?: boolean };
+  | { key: string; label: string; kind: "airport"; half?: boolean }
+  /** A stop looked up in the place search; `idKey` holds the place it was matched to, if any. */
+  | { key: string; label: string; kind: "stop"; idKey: string; placeholder: string; half?: boolean };
 
 const FIELDS: Record<ReservationType, Field[]> = {
   flight: [
@@ -52,22 +55,25 @@ const FIELDS: Record<ReservationType, Field[]> = {
     { key: "dropOffLocation", label: "Drop-off location", kind: "text", half: true },
     { key: "dropOffAt", label: "Drop-off time", kind: "datetime", half: true },
   ],
-  train: transit("Train name", "Train number"),
-  bus: transit("Operator", "Route or number"),
-  ferry: transit("Operator", "Sailing"),
-  cruise: transit("Cruise line", "Ship"),
+  train: transit("Train name", "Train number", "station"),
+  bus: transit("Operator", "Route or number", "bus stop"),
+  ferry: transit("Operator", "Sailing", "port"),
+  cruise: transit("Cruise line", "Ship", "port"),
 };
 
-function transit(carrier: string, number: string): Field[] {
+/** Where and when first, as on a ticket; who runs it comes last because it is the part people most often skip. */
+function transit(carrier: string, number: string, stop: string): Field[] {
   return [
+    { key: "from", label: "From", kind: "stop", idKey: "fromPlaceId", placeholder: `Search for the ${stop} or city` },
+    { key: "to", label: "To", kind: "stop", idKey: "toPlaceId", placeholder: `Search for the ${stop} or city` },
+    { key: "departAt", label: "Departs (local time)", kind: "datetime" },
+    { key: "arriveAt", label: "Arrives (local time)", kind: "datetime" },
     { key: "carrier", label: carrier, kind: "text", half: true },
     { key: "number", label: number, kind: "text", half: true },
-    { key: "from", label: "From", kind: "text", half: true },
-    { key: "to", label: "To", kind: "text", half: true },
-    { key: "departAt", label: "Departs (local time)", kind: "datetime", half: true },
-    { key: "arriveAt", label: "Arrives (local time)", kind: "datetime", half: true },
   ];
 }
+
+const TRANSIT_TYPES: readonly ReservationType[] = ["train", "bus", "ferry", "cruise"];
 
 /** Keys saved for every booking besides the type's own fields. */
 const EXTRA_KEYS = ["confirmation", "notes"] as const;
@@ -110,6 +116,7 @@ export function ReservationDialog({
 }) {
   const tripCurrency = useTrip((s) => s.trip.currency);
   const mergePlaces = useTrip((s) => s.mergePlaces);
+  const places = useTrip((s) => s.places);
   const [values, setValues] = useState<Record<string, unknown>>(() => initial ?? startingValues(type, defaultDate));
   const initialCost = (initial?.cost as Cost | null | undefined) ?? null;
   const [amount, setAmount] = useState(initialCost ? String(initialCost.amount) : "");
@@ -180,6 +187,8 @@ export function ReservationDialog({
       number: train.number,
       from: a.name,
       to: b.name,
+      fromPlaceId: null,
+      toPlaceId: null,
       departAt: day && leave ? `${day}T${leave}` : null,
       arriveAt: day && reach ? `${shiftDay(day, Math.max(b.day - a.day, 0))}T${reach}` : null,
     });
@@ -203,6 +212,10 @@ export function ReservationDialog({
       data[key] = typeof v === "string" ? v.trim() || null : (v ?? null);
     }
     if (type === "lodging" || type === "restaurant") data.placeId = str(values.placeId) || null;
+    if (TRANSIT_TYPES.includes(type)) {
+      data.fromPlaceId = (data.from && str(values.fromPlaceId)) || null;
+      data.toPlaceId = (data.to && str(values.toPlaceId)) || null;
+    }
     data.cost = parseCost(amount, currency);
     onSave(data);
     onOpenChange(false);
@@ -210,7 +223,7 @@ export function ReservationDialog({
 
   const fields = FIELDS[type].filter((f) => !(canLookUp && f.key === numberKey));
   const placeName = str(values.name);
-  const stops = lookup.state === "train" ? lookup.train.stops.map((s, i) => ({ value: String(i), label: `${s.name}${s.depart || s.arrive ? ` · ${s.depart ?? s.arrive}` : ""}` })) : [];
+  const stops = lookup.state === "train" ? lookup.train.stops.map((s, i) => ({ value: String(i), label: `${s.name}${s.depart || s.arrive ? ` · ${fmtTime(s.depart ?? s.arrive)}` : ""}` })) : [];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -227,7 +240,9 @@ export function ReservationDialog({
                   ? "Enter the train number to pick your stations from its route."
                   : type === "lodging" || type === "restaurant"
                     ? "Search for the place, then set the dates."
-                    : "Fill in what you know. Everything is optional."}
+                    : type === "rentalCar"
+                      ? "Fill in what you know. Everything is optional."
+                      : "Search for where it leaves from and where it goes, then set the times."}
             </DialogDescription>
           </DialogHeader>
 
@@ -374,10 +389,30 @@ export function ReservationDialog({
                       <Label htmlFor={id}>{f.label}</Label>
                       {f.kind === "airport" ? (
                         <AirportPicker id={id} value={(value as Airport | null) ?? null} onChange={(a) => set(f.key, a)} />
+                      ) : f.kind === "stop" ? (
+                        <StopPicker
+                          id={id}
+                          label={f.label}
+                          name={str(value)}
+                          address={places[str(values[f.idKey])]?.address ?? null}
+                          placeholder={f.placeholder}
+                          bias={bias}
+                          onPick={(picked) => {
+                            if ("place" in picked) {
+                              mergePlaces({ [picked.place.id]: picked.place });
+                              patch({ [f.key]: picked.place.name, [f.idKey]: picked.place.id });
+                            } else {
+                              patch({ [f.key]: picked.customName, [f.idKey]: null });
+                            }
+                          }}
+                          onClear={() => patch({ [f.key]: "", [f.idKey]: null })}
+                        />
+                      ) : f.kind === "datetime" ? (
+                        <DateTimeField id={id} value={str(value)} onChange={(v) => set(f.key, v)} />
                       ) : (
                         <Input
                           id={id}
-                          type={f.kind === "datetime" ? "datetime-local" : f.kind}
+                          type={f.kind}
                           value={(value as string) ?? ""}
                           onChange={(e) => set(f.key, e.target.value)}
                           placeholder={f.kind === "text" ? f.placeholder : undefined}
@@ -415,6 +450,47 @@ export function ReservationDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** A stop on a bus, train or boat ride: a place search until something is picked, then the pick with a way to change it. */
+function StopPicker({
+  id,
+  label,
+  name,
+  address,
+  placeholder,
+  bias,
+  onPick,
+  onClear,
+}: {
+  id: string;
+  label: string;
+  name: string;
+  address: string | null;
+  placeholder: string;
+  bias: { lat: number; lng: number } | null;
+  onPick: (picked: PickedPlace) => void;
+  onClear: () => void;
+}) {
+  if (!name) {
+    return (
+      <div className="rounded-[14px] border-[1.5px] border-input bg-card">
+        <PlaceSearch label={label} onPick={onPick} bias={bias} placeholder={placeholder} />
+      </div>
+    );
+  }
+  return (
+    <div className="flex min-h-12 items-center gap-2 rounded-[14px] border border-primary/30 bg-primary-soft/60 py-1 pr-1 pl-3">
+      <MapPin className="size-[18px] shrink-0 text-primary-strong" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[15px] font-semibold">{name}</p>
+        {address ? <p className="truncate text-[13px] text-muted-foreground">{address}</p> : null}
+      </div>
+      <Button id={id} type="button" variant="ghost" size="icon" className="size-10 shrink-0 text-muted-foreground" aria-label={`Change ${label.toLowerCase()}`} onClick={onClear}>
+        <X className="size-[18px]" />
+      </Button>
+    </div>
   );
 }
 

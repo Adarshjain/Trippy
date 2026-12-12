@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { cn } from "cn";
 import { api } from "@/lib/client/http";
 import { fmtDayHead, fmtMoney, fmtShort } from "@/lib/format";
+import { barPercent, categoryTotals, dayTotals } from "@/lib/trip/budget";
 import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABEL, type Expense, type ExpenseCategory } from "@/lib/trip/types";
 import { CostDialog, CurrencySelect } from "./money";
 import { planCosts } from "./reservations";
@@ -21,8 +22,6 @@ interface Fx {
   day: string;
   rates: Record<string, number>;
 }
-
-const CATEGORY_ITEMS = EXPENSE_CATEGORIES.map((c) => ({ value: c, label: EXPENSE_CATEGORY_LABEL[c] }));
 
 const CATEGORY_ICON: Record<ExpenseCategory, LucideIcon> = {
   flights: Plane,
@@ -39,9 +38,22 @@ const CATEGORY_ICON: Record<ExpenseCategory, LucideIcon> = {
   other: Banknote,
 };
 
-type View = "all" | "day" | "category";
-const VIEWS: { id: View; label: string }[] = [
-  { id: "all", label: "All" },
+/** Category options with their icon, used both for the option rows and the closed select. */
+const CATEGORY_ITEMS = EXPENSE_CATEGORIES.map((c) => {
+  const Icon = CATEGORY_ICON[c];
+  return {
+    value: c,
+    label: (
+      <span className="flex items-center gap-2">
+        <Icon className="size-4 text-primary-strong" aria-hidden />
+        {EXPENSE_CATEGORY_LABEL[c]}
+      </span>
+    ),
+  };
+});
+
+type ChartView = "day" | "category";
+const CHART_VIEWS: { id: ChartView; label: string }[] = [
   { id: "day", label: "By day" },
   { id: "category", label: "By category" },
 ];
@@ -65,12 +77,12 @@ interface Row {
   paidBy: string | null;
   expense: Expense | null;
 }
-interface Group {
+
+interface Bar {
   key: string;
-  title: string | null;
+  label: string;
   icon: LucideIcon | null;
   total: number;
-  rows: Row[];
 }
 
 export function BudgetPanel() {
@@ -87,7 +99,7 @@ export function BudgetPanel() {
   const [editing, setEditing] = useState<Expense | "new" | null>(null);
   const [costOn, setCostOn] = useState<Row | null>(null);
   const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
-  const [view, setView] = useState<View>("all");
+  const [chartView, setChartView] = useState<ChartView>("day");
   const [sort, setSort] = useState<Sort>("newest");
 
   /** Everything that counts towards the total: expenses, plus costs entered on bookings and places. */
@@ -118,7 +130,7 @@ export function BudgetPanel() {
     return rate ? e.amount / rate : null;
   };
 
-  const { total, unconverted, groups } = useMemo(() => {
+  const { total, unconverted, sorted, bars } = useMemo(() => {
     let sum = 0;
     let missing = 0;
     const value = new Map<string, number>();
@@ -138,27 +150,20 @@ export function BudgetPanel() {
       highest: (a, b) => worth(b) - worth(a),
       lowest: (a, b) => worth(a) - worth(b),
     };
-    const sum_ = (list: Row[]) => list.reduce((n, r) => n + worth(r), 0);
-    let out: Group[];
-    if (view === "all") {
-      out = rows.length ? [{ key: "all", title: null, icon: null, total: sum, rows: [...rows].sort(order[sort]) }] : [];
-    } else {
-      const keyOf = (r: Row) => (view === "day" ? (r.date ?? "") : r.category);
-      const map = new Map<string, Row[]>();
-      for (const r of rows) map.set(keyOf(r), [...(map.get(keyOf(r)) ?? []), r]);
-      out = [...map].map(([key, list]) => ({
-        key,
-        title: view === "day" ? (key ? fmtDayHead(key) : "No date") : EXPENSE_CATEGORY_LABEL[key as ExpenseCategory],
-        icon: view === "category" ? CATEGORY_ICON[key as ExpenseCategory] : null,
-        total: sum_(list),
-        rows: list.sort(view === "day" ? order.highest : order.oldest),
-      }));
-      // Days run in trip order with undated spending last; categories run from the biggest down.
-      out.sort((a, b) => (view === "day" ? ((a.key || "9") < (b.key || "9") ? -1 : 1) : b.total - a.total));
-    }
-    return { total: sum, unconverted: missing, groups: out };
+    const items = rows.map((r) => ({ date: r.date, category: r.category, amount: worth(r) }));
+    const list: Bar[] =
+      chartView === "day"
+        ? dayTotals(items).map((d) => ({ key: d.key || "none", label: d.key ? fmtDayHead(d.key) : "No date", icon: null, total: d.total }))
+        : categoryTotals(items).map((c) => ({ key: c.key, label: EXPENSE_CATEGORY_LABEL[c.key], icon: CATEGORY_ICON[c.key], total: c.total }));
+    const max = Math.max(0, ...list.map((b) => b.total));
+    return {
+      total: sum,
+      unconverted: missing,
+      sorted: [...rows].sort(order[sort]),
+      bars: list.map((b) => ({ ...b, pct: barPercent(b.total, max) })),
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, fx, trip.currency, view, sort]);
+  }, [rows, fx, trip.currency, chartView, sort]);
 
   const budget = trip.budgetAmount;
   const pct = budget ? Math.min(100, (total / budget) * 100) : 0;
@@ -235,35 +240,50 @@ export function BudgetPanel() {
         ) : null}
       </section>
 
-      <section className="space-y-3">
-        <div className="flex min-h-11 items-center justify-between gap-3">
-          <h2 className="font-heading text-[22px] font-bold tracking-tight">Expenses</h2>
-          {canEdit ? (
-            <Button className="h-11 px-[18px] text-[15px] font-semibold" onClick={() => setEditing("new")}>
-              <Plus /> Add expense
-            </Button>
-          ) : null}
-        </div>
-        {rows.length ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex gap-1 rounded-full bg-secondary p-1" role="tablist" aria-label="Group expenses">
-              {VIEWS.map((v) => (
+      {rows.length ? (
+        <section aria-label="Spending chart" className="space-y-3 rounded-[22px] border bg-card p-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-heading text-lg font-bold tracking-tight">Spending</h2>
+            <div className="flex gap-1 rounded-full bg-secondary p-1" role="tablist" aria-label="Chart grouping">
+              {CHART_VIEWS.map((v) => (
                 <button
                   key={v.id}
                   type="button"
                   role="tab"
-                  aria-selected={view === v.id}
-                  onClick={() => setView(v.id)}
+                  aria-selected={chartView === v.id}
+                  onClick={() => setChartView(v.id)}
                   className={cn(
-                    "h-9 rounded-full px-3.5 text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
-                    view === v.id ? "bg-card font-bold text-foreground shadow-sm" : "font-semibold text-muted-foreground",
+                    "h-9 rounded-full px-3 text-sm whitespace-nowrap outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+                    chartView === v.id ? "bg-card font-bold text-foreground shadow-sm" : "font-semibold text-muted-foreground",
                   )}
                 >
                   {v.label}
                 </button>
               ))}
             </div>
-            {view === "all" ? (
+          </div>
+          <ul className="space-y-2.5">
+            {bars.map((b) => (
+              <li key={b.key} className="flex items-center gap-3">
+                <span className="flex w-28 shrink-0 items-center gap-1.5 text-sm font-semibold sm:w-32">
+                  {b.icon ? <b.icon className="size-4 shrink-0 text-primary-strong" aria-hidden /> : null}
+                  <span className="min-w-0 truncate">{b.label}</span>
+                </span>
+                <span className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-secondary" aria-hidden>
+                  <span className="block h-full rounded-full bg-primary" style={{ width: `${b.pct}%` }} />
+                </span>
+                <span className="w-20 shrink-0 text-right text-sm font-bold tabular-nums sm:w-24">{fmtMoney(b.total, trip.currency)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <section className="space-y-3">
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
+          <h2 className="font-heading text-[22px] font-bold tracking-tight">Expenses</h2>
+          <div className="flex items-center gap-2">
+            {rows.length ? (
               <Select items={SORTS} value={sort} onValueChange={(v) => v && setSort(v as Sort)}>
                 <SelectTrigger className="h-11 w-auto gap-2 rounded-full pr-3 pl-3.5 text-sm font-semibold" aria-label="Sort expenses">
                   <ArrowDownUp className="size-4 text-muted-foreground" />
@@ -278,29 +298,21 @@ export function BudgetPanel() {
                 </SelectContent>
               </Select>
             ) : null}
+            {canEdit ? (
+              <Button className="h-11 px-[18px] text-[15px] font-semibold" onClick={() => setEditing("new")}>
+                <Plus /> Add expense
+              </Button>
+            ) : null}
           </div>
-        ) : null}
-        {groups.length === 0 ? (
+        </div>
+        {sorted.length === 0 ? (
           <p className="rounded-[22px] border border-dashed border-dash p-6 text-center text-[15px] text-muted-foreground">
             No expenses yet. Costs you add to bookings and places on the plan show up here too.
           </p>
         ) : (
-          groups.map((g) => (
-            <div key={g.key} className="space-y-2">
-              {g.title ? (
-                <div className="space-y-1.5 px-1 pt-1.5">
-                  <div className="flex items-center gap-2 text-[15px] font-bold">
-                    {g.icon ? <g.icon className="size-[18px] text-primary-strong" /> : null}
-                    <h3 className="min-w-0 flex-1 truncate">{g.title}</h3>
-                    <span className="tabular-nums">{fmtMoney(g.total, trip.currency)}</span>
-                  </div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
-                    <div className="h-full rounded-full bg-primary" style={{ width: `${total ? (g.total / total) * 100 : 0}%` }} />
-                  </div>
-                </div>
-              ) : null}
+          <div className="space-y-2">
               <ul className="overflow-hidden rounded-[22px] border bg-card">
-                {g.rows.map((e) => {
+                {sorted.map((e) => {
                   const converted = convert(e);
                   const Icon = CATEGORY_ICON[e.category];
                   const label = e.description || EXPENSE_CATEGORY_LABEL[e.category];
@@ -317,15 +329,15 @@ export function BudgetPanel() {
                           !canEdit && "pr-3",
                         )}
                       >
-                        <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-primary-soft text-primary-strong" aria-hidden>
-                          <Icon className="size-5" />
+                        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-soft text-primary-strong" aria-hidden>
+                          <Icon className="size-[18px]" />
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="line-clamp-2 text-base leading-snug font-semibold break-words">{label}</span>
                           <span className="block text-[13.5px] text-muted-foreground">
                             {[
-                              view === "category" ? null : EXPENSE_CATEGORY_LABEL[e.category],
-                              view === "day" ? null : e.date ? fmtShort(e.date) : null,
+                              EXPENSE_CATEGORY_LABEL[e.category],
+                              e.date ? fmtShort(e.date) : null,
                               memberName(e.paidBy) ? `paid by ${memberName(e.paidBy)}` : null,
                               e.expense ? null : "from the plan",
                             ]
@@ -358,7 +370,6 @@ export function BudgetPanel() {
                 })}
               </ul>
             </div>
-          ))
         )}
       </section>
 

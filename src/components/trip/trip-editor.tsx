@@ -14,6 +14,7 @@ import { PlaceDetails } from "./place-details";
 import { PlanPanel } from "./plan-panel";
 import { createTripStore, TripStoreContext, useTrip, useTripStore } from "./store";
 import { TripBanner, TripChrome, TripDesktopBar, TripTopBar } from "./trip-header";
+import { TimeProvider, useTripTimeCtx } from "./zones";
 
 type Tab = "plan" | "map" | "budget";
 const TABS: { id: Tab; label: string; icon: typeof List }[] = [
@@ -55,6 +56,7 @@ function Editor({ maps }: { maps: MapConfig }) {
   const markers = useMarkers(views);
   const stays = useStays();
   const routes = useSectionRoutes(views, markers, stays);
+  const times = useTripTimeCtx();
 
   const fit = useCallback(() => store.setState((s) => ({ fitRequest: s.fitRequest + 1 })), [store]);
   // Phones scroll the page itself (so the browser's pull-to-refresh works); wide screens scroll the plan column.
@@ -146,6 +148,7 @@ function Editor({ maps }: { maps: MapConfig }) {
 
   return (
     <RoutesContext.Provider value={routes}>
+      <TimeProvider value={times}>
       <TripChrome>
         <div className={cn("flex flex-col bg-background lg:h-dvh lg:overflow-hidden", tab === "map" ? "h-dvh overflow-hidden" : "min-h-dvh")}>
           {tab !== "plan" ? <TripTopBar /> : null}
@@ -229,6 +232,7 @@ function Editor({ maps }: { maps: MapConfig }) {
           </nav>
         </div>
       </TripChrome>
+      </TimeProvider>
     </RoutesContext.Provider>
   );
 }

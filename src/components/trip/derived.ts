@@ -5,7 +5,7 @@ import { api } from "@/lib/client/http";
 import { blocksOf, sortedSections } from "@/lib/trip/ops";
 import type { Point } from "@/lib/geo";
 import { travelRuns } from "@/lib/trip/travel";
-import { isTravelMode, type Block, type LodgingData, type PlaceData, type PlaceInfo, type Section, type TravelMode } from "@/lib/trip/types";
+import { isTravelMode, type Block, type LodgingData, type PlaceData, type PlaceInfo, type Section, type TransitData, type TravelMode } from "@/lib/trip/types";
 import { useTrip, type TripState } from "./store";
 
 export interface Located {
@@ -87,8 +87,12 @@ export function useMarkers(views: SectionView[]): Marker[] {
 
 // ---------------------------------------------------------------- stays
 
-/** A hotel or other stay that has a spot on the map. */
+/** A hotel or other stay that has a spot on the map. Bus, train and boat stops picked from the place search are drawn the same way. */
 export interface Stay {
+  /** Unique on the map: a ride has two stops on one booking. */
+  key: string;
+  /** "stay" for somewhere you sleep; otherwise the kind of ride that stops here. */
+  kind: "stay" | "train" | "bus" | "ferry" | "cruise";
   blockId: string;
   name: string;
   lat: number;
@@ -103,11 +107,21 @@ export function useStays(): Stay[] {
   return useMemo(
     () =>
       blocks.flatMap((b): Stay[] => {
+        if (b.type === "train" || b.type === "bus" || b.type === "ferry" || b.type === "cruise") {
+          const d = b.data as TransitData;
+          const kind = b.type;
+          return ([["from", d.fromPlaceId, d.from], ["to", d.toPlaceId, d.to]] as const).flatMap(([end, id, name]): Stay[] => {
+            const p = id ? places[id] : null;
+            if (!p || p.lat === null || p.lng === null) return [];
+            // No dates: a stop never counts as where a day starts or ends.
+            return [{ key: `${b.id}:${end}`, kind, blockId: b.id, name: name || p.name, lat: p.lat, lng: p.lng, checkIn: null, checkOut: null }];
+          });
+        }
         if (b.type !== "lodging") return [];
         const d = b.data as LodgingData;
         const p = d.placeId ? places[d.placeId] : null;
         if (!p || p.lat === null || p.lng === null) return [];
-        return [{ blockId: b.id, name: d.name || p.name, lat: p.lat, lng: p.lng, checkIn: d.checkIn ?? null, checkOut: d.checkOut ?? null }];
+        return [{ key: b.id, kind: "stay", blockId: b.id, name: d.name || p.name, lat: p.lat, lng: p.lng, checkIn: d.checkIn ?? null, checkOut: d.checkOut ?? null }];
       }),
     [blocks, places],
   );

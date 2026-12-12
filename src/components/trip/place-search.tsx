@@ -31,12 +31,15 @@ export function PlaceSearch({
   placeholder = "Add a place",
   className,
   search = false,
+  label,
 }: {
   onPick: (picked: PickedPlace) => void;
   bias?: { lat: number; lng: number } | null;
   placeholder?: string;
   className?: string;
   search?: boolean;
+  /** What the search box is for ("From"), read out instead of the placeholder. */
+  label?: string;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -104,7 +107,7 @@ export function PlaceSearch({
   return (
     <CommandPrimitive
       shouldFilter={false}
-      label={placeholder}
+      label={label ?? placeholder}
       value={selected}
       onValueChange={setSelected}
       className={cn("relative", className)}

@@ -60,8 +60,19 @@ export async function savePlace(rec: PlaceRecord, opts: { fetched: boolean }) {
   }
 }
 
-/** A place with full details, served from the cache when fresh. */
-export async function getPlace(placeId: string, opts?: { sessionToken?: string }): Promise<PlaceInfo | null> {
+/** The maps provider could not be asked: "limit" when the day's allowance is used up, "failed" for anything else. */
+export class PlaceLookupError extends Error {
+  constructor(public reason: "limit" | "failed") {
+    super(`Place lookup ${reason}`);
+  }
+}
+
+/**
+ * A place with full details, served from the cache when fresh.
+ * With `strict`, a provider failure that leaves nothing to show is thrown as a PlaceLookupError instead of returning null,
+ * so the caller can tell "no such place" from "couldn't ask".
+ */
+export async function getPlace(placeId: string, opts?: { sessionToken?: string; strict?: boolean }): Promise<PlaceInfo | null> {
   const db = await getDb();
   const row = (await db.select().from(schema.places).where(eq(schema.places.id, placeId)).limit(1))[0];
   const maps = getMaps();
@@ -74,7 +85,9 @@ export async function getPlace(placeId: string, opts?: { sessionToken?: string }
     await savePlace(rec, { fetched: true });
     return { ...rec };
   } catch (err) {
-    console.error("Place details failed", err);
+    const limit = err instanceof Error && /\(429\)/.test(err.message);
+    console.error(limit ? "Place details failed: daily limit reached" : "Place details failed", limit ? "" : err);
+    if (opts?.strict && (limit || !row)) throw new PlaceLookupError(limit ? "limit" : "failed");
     return row ? toInfo(row) : null;
   }
 }

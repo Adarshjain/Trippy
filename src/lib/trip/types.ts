@@ -160,6 +160,9 @@ export interface TransitData {
   number?: string;
   from?: string;
   to?: string;
+  /** Set when the stop was picked from the place search; gives it a spot on the map and a time zone. */
+  fromPlaceId?: string | null;
+  toPlaceId?: string | null;
   departAt?: string | null;
   arriveAt?: string | null;
   confirmation?: string;
