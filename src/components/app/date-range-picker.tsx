@@ -20,6 +20,7 @@ export function DateRangePicker({
   className,
   variant = "outline",
   disabled,
+  label,
 }: {
   start: string | null;
   end: string | null;
@@ -27,6 +28,8 @@ export function DateRangePicker({
   className?: string;
   variant?: "outline" | "ghost";
   disabled?: boolean;
+  /** Text for the button when dates are set. Defaults to the full date range. */
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<DateRange | undefined>();
@@ -52,7 +55,7 @@ export function DateRangePicker({
         render={<Button variant={variant} className={cn("justify-start gap-2 font-normal", !start && "text-muted-foreground", className)} />}
       >
         <CalendarDays className="size-4 shrink-0" />
-        <span className="truncate">{start ? fmtDateRange(start, end) : "Add dates"}</span>
+        <span className="truncate">{start ? (label ?? fmtDateRange(start, end)) : "Add dates"}</span>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-auto p-0">
         <Calendar

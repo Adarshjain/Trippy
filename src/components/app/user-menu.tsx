@@ -39,9 +39,9 @@ export function UserMenu({ user }: { user: Viewer }) {
         aria-label="Account menu"
         className="rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        <Avatar className="size-8">
+        <Avatar className="size-11">
           {user.image ? <AvatarImage src={user.image} alt="" /> : null}
-          <AvatarFallback>{initials(user.name)}</AvatarFallback>
+          <AvatarFallback className="bg-sun-soft text-[15px] font-bold text-foreground">{initials(user.name)}</AvatarFallback>
         </Avatar>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">

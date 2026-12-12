@@ -23,7 +23,7 @@ export function JoinButton({ token }: { token: string }) {
   };
   return (
     <div className="space-y-2">
-      <Button className="h-10 w-full" onClick={join} disabled={busy}>
+      <Button className="h-12 w-full px-6 text-base font-semibold" onClick={join} disabled={busy}>
         {busy ? <Loader2 className="animate-spin" /> : null} Join trip
       </Button>
       {error ? (

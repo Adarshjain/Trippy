@@ -1,7 +1,9 @@
-import { format, parseISO } from "date-fns";
+import { differenceInCalendarDays, format, parseISO } from "date-fns";
 
 export const fmtDay = (d: string) => format(parseISO(d), "EEE, MMM d");
 export const fmtDayLong = (d: string) => format(parseISO(d), "EEEE, MMMM d");
+/** Day headings in the plan: "Thu 24 Dec". */
+export const fmtDayHead = (d: string) => format(parseISO(d), "EEE d MMM");
 export const fmtShort = (d: string) => format(parseISO(d), "MMM d");
 
 export function fmtDateRange(start: string | null, end: string | null) {
@@ -12,6 +14,24 @@ export function fmtDateRange(start: string | null, end: string | null) {
   if (s.getFullYear() !== e.getFullYear()) return `${format(s, "MMM d, yyyy")} – ${format(e, "MMM d, yyyy")}`;
   if (s.getMonth() === e.getMonth()) return `${format(s, "MMM d")} – ${format(e, "d, yyyy")}`;
   return `${format(s, "MMM d")} – ${format(e, "MMM d, yyyy")}`;
+}
+
+/** Compact dates for trip cards and banners: "24–27 Dec", "28 Dec – 2 Jan". The year is added when it isn't this year. */
+export function fmtTripDates(start: string | null, end: string | null, today = new Date()) {
+  if (!start) return "No dates yet";
+  const s = parseISO(start);
+  const e = end ? parseISO(end) : s;
+  const year = e.getFullYear() !== today.getFullYear() ? ` ${e.getFullYear()}` : "";
+  if (!end || end === start) return `${format(s, "d MMM")}${year}`;
+  if (s.getFullYear() !== e.getFullYear()) return `${format(s, "d MMM yyyy")} – ${format(e, "d MMM yyyy")}`;
+  if (s.getMonth() === e.getMonth()) return `${format(s, "d")}–${format(e, "d MMM")}${year}`;
+  return `${format(s, "d MMM")} – ${format(e, "d MMM")}${year}`;
+}
+
+/** Number of days a trip covers, counting both ends. 0 when it has no dates. */
+export function tripDays(start: string | null, end: string | null) {
+  if (!start) return 0;
+  return differenceInCalendarDays(parseISO(end ?? start), parseISO(start)) + 1;
 }
 
 export function fmtTime(t: string | null | undefined) {

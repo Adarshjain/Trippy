@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { createStore, useStore, type StoreApi } from "zustand";
 import { api, ApiError } from "@/lib/client/http";
 import { applyOps, invertOps, type Op } from "@/lib/trip/ops";
-import { canContribute, canEdit, type AttachmentInfo, type PlaceInfo, type TripDoc, type TripSnapshot } from "@/lib/trip/types";
+import { canContribute, canEdit, type AttachmentInfo, type PlaceInfo, type TripCover, type TripDoc, type TripSnapshot } from "@/lib/trip/types";
 
 export const newId = () => nanoid(12);
 
@@ -39,6 +39,8 @@ export interface TripState extends TripSnapshot {
   select: (blockId: string | null) => void;
   mergePlaces: (places: Record<string, PlaceInfo>) => void;
   setAttachments: (fn: (list: AttachmentInfo[]) => AttachmentInfo[]) => void;
+  /** The cover is saved through its own request, not the edit queue; this just shows the result. */
+  setCover: (cover: TripCover | null) => void;
   refresh: () => Promise<void>;
   /** Start background syncing; returns a stop function. */
   start: () => () => void;
@@ -155,6 +157,7 @@ export function createTripStore(initial: TripSnapshot, userId: string | null, sh
       select: (selectedBlockId) => set({ selectedBlockId }),
       mergePlaces: (places) => set({ places: { ...get().places, ...places } }),
       setAttachments: (fn) => set({ attachments: fn(get().attachments) }),
+      setCover: (cover) => set({ cover }),
       hasPending: () => inFlight || queue.length > 0,
 
       async refresh() {

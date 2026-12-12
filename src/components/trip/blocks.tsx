@@ -12,6 +12,8 @@ import {
   Clock,
   Footprints,
   GripVertical,
+  ListChecks,
+  MapPin,
   MoreVertical,
   Pencil,
   Plus,
@@ -56,8 +58,8 @@ const MODE_ICON: Record<TravelMode, typeof Car> = { drive: Car, walk: Footprints
 function LegChip({ leg, mode }: { leg: Leg; mode: TravelMode }) {
   const Icon = MODE_ICON[mode];
   return (
-    <div className="flex items-center gap-2 py-1 pl-4 text-xs text-muted-foreground" aria-label="Travel from the previous stop">
-      <span className="h-4 border-l border-dashed border-muted-foreground/50" />
+    <div className="flex h-[26px] items-center gap-2 pl-[27px] text-[12.5px] text-muted-foreground" aria-label="Travel from the previous stop">
+      <span className="h-[22px] border-l-2 border-dotted border-l-(--dotted)" />
       <Icon className="size-3.5" />
       <span>
         {formatDuration(leg.durationSeconds)} · {formatDistance(leg.distanceMeters)}
@@ -70,7 +72,7 @@ export function NumberPin({ color, label, selected, className }: { color: string
   return (
     <span
       className={cn(
-        "grid size-6 shrink-0 place-items-center rounded-full text-[0.7rem] font-semibold text-white tabular-nums ring-2 ring-background",
+        "grid size-7 shrink-0 place-items-center rounded-full text-[13px] leading-none font-bold text-white tabular-nums",
         selected && "outline-2 outline-offset-2 outline-foreground",
         className,
       )}
@@ -95,6 +97,8 @@ export const BlockCard = memo(function BlockCard({ block, section, number }: Car
   const canEditTrip = useTrip((s) => s.canEdit);
   const selected = useTrip((s) => s.selectedBlockId === block.id);
   const leg = useRoutes()[section.id]?.legTo[block.id];
+  const [noteOpen, setNoteOpen] = useState(false);
+  const isPlace = block.type === "place";
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: block.id,
     data: { sectionId: section.id },
@@ -111,10 +115,15 @@ export const BlockCard = memo(function BlockCard({ block, section, number }: Car
 
   const menu = editable ? (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Item options" />}>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" className="size-[30px] text-muted-foreground" aria-label="Item options" />}>
         <MoreVertical />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52">
+        {isPlace && !block.data.note && !noteOpen ? (
+          <DropdownMenuItem onClick={() => setNoteOpen(true)}>
+            <StickyNote /> Add a note
+          </DropdownMenuItem>
+        ) : null}
         {canEditTrip ? (
           <>
             <DropdownMenuSub>
@@ -147,7 +156,7 @@ export const BlockCard = memo(function BlockCard({ block, section, number }: Car
       ref={setActivatorNodeRef}
       type="button"
       aria-label="Drag to reorder"
-      className="grid size-7 shrink-0 cursor-grab touch-none place-items-center rounded-md text-muted-foreground/70 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 active:cursor-grabbing"
+      className="grid size-[30px] shrink-0 cursor-grab touch-none place-items-center rounded-full text-muted-foreground/70 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 active:cursor-grabbing"
       {...attributes}
       {...listeners}
     >
@@ -155,20 +164,22 @@ export const BlockCard = memo(function BlockCard({ block, section, number }: Car
     </button>
   ) : null;
 
-  const shared = { block, section, editable, patch, controls: <div className="flex shrink-0 items-start">{handle}{menu}</div> };
+  // Beside a place the two controls stack, so the name keeps its width next to the photo.
+  const controls = handle || menu ? <div className={cn("flex shrink-0", isPlace ? "flex-col items-center" : "items-start")}>{handle}{menu}</div> : null;
+  const shared = { block, section, editable, patch, controls };
+  const suggested = block.data.suggested === true;
 
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={cn(isDragging && "opacity-40")} data-block={block.id}>
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={cn("scroll-mt-20", !leg && "border-t border-border/70 first:border-t-0", isDragging && "opacity-40")}
+      data-block={block.id}
+    >
       {leg ? <LegChip leg={leg} mode={section.travelMode} /> : null}
-      <div
-        className={cn(
-          "rounded-xl border bg-card p-3 text-card-foreground transition-shadow",
-          selected && "border-foreground/40 shadow-sm",
-          block.data.suggested === true && "border-dashed",
-        )}
-      >
-        {block.type === "place" ? (
-          <PlaceBlock {...shared} number={number ?? 0} selected={selected} />
+      <div className={cn("text-card-foreground transition-colors", selected ? "bg-primary-soft/45" : suggested && "bg-sun-soft/45")}>
+        {isPlace ? (
+          <PlaceBlock {...shared} number={number ?? 0} selected={selected} noteOpen={noteOpen} />
         ) : block.type === "note" ? (
           <NoteBlock {...shared} />
         ) : block.type === "checklist" ? (
@@ -195,8 +206,8 @@ function SuggestedRow({ block, patch }: Pick<InnerProps, "block" | "patch">) {
   const dispatch = useTrip((s) => s.dispatch);
   if (block.data.suggested !== true) return null;
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-2">
-      <Badge variant="secondary">Suggestion{author ? ` from ${author}` : ""}</Badge>
+    <div className="flex flex-wrap items-center gap-2 px-3.5 pt-2.5">
+      <Badge variant="secondary" className="bg-sun-soft text-foreground">Suggestion{author ? ` from ${author}` : ""}</Badge>
       {canEditTrip ? (
         <>
           <Button size="xs" variant="outline" onClick={() => patch({ suggested: null })}>
@@ -211,53 +222,93 @@ function SuggestedRow({ block, patch }: Pick<InnerProps, "block" | "patch">) {
   );
 }
 
-function PlaceBlock({ block, section, editable, patch, controls, number, selected }: InnerProps & { number: number; selected: boolean }) {
+/** The small photo at the end of a place row. Falls back to a pin tile when the place has no photo or it won't load. */
+function PlaceThumb({ src, onSelect }: { src: string | null; onSelect: () => void }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-hidden="true"
+      onClick={onSelect}
+      className="grid size-13 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-soft text-primary-strong"
+    >
+      {src && failed !== src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(src)} className="size-full object-cover" />
+      ) : (
+        <MapPin className="size-5" />
+      )}
+    </button>
+  );
+}
+
+function PlaceBlock({
+  block,
+  section,
+  editable,
+  patch,
+  controls,
+  number,
+  selected,
+  noteOpen,
+}: InnerProps & { number: number; selected: boolean; noteOpen: boolean }) {
   const places = useTrip((s) => s.places);
   const select = useTrip((s) => s.select);
+  const tripId = useTrip((s) => s.trip.id);
+  const shareToken = useTrip((s) => s.shareToken);
   const data = block.data as PlaceData;
   const loc = locate(block, places);
   const warning = section.kind === "day" ? hoursWarning(loc.place?.details?.periods, section.date, data.startTime, data.endTime) : null;
   const time = fmtTimeRange(data.startTime, data.endTime);
+  const ref = loc.place?.details?.photos?.[0]?.ref;
+  const photo =
+    ref && data.placeId
+      ? `/api/places/photo?${new URLSearchParams({ trip: tripId, place: data.placeId, ref, w: "160", ...(shareToken ? { share: shareToken } : {}) })}`
+      : null;
 
   return (
     <>
       <SuggestedRow block={block} patch={patch} />
-      <div className="flex items-start gap-2.5">
-        <NumberPin color={section.color} label={String(number)} selected={selected} className="mt-0.5" />
-        <div className="min-w-0 flex-1 space-y-1">
+      <div className={cn("flex min-h-[68px] items-center gap-3 py-2 pl-3.5", controls ? "pr-1" : "pr-2")}>
+        <NumberPin color={section.color} label={String(number)} selected={selected} />
+        <div className="min-w-0 flex-1">
           <button
             type="button"
             onClick={() => select(block.id)}
-            className="block w-full rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="block w-full truncate rounded-sm text-left text-base leading-[22px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           >
-            <span className="block font-medium leading-snug">{loc.name}</span>
-            {loc.address ? <span className="block truncate text-xs text-muted-foreground">{loc.address}</span> : null}
+            {loc.name}
           </button>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-muted-foreground">
             {editable ? (
               <TimePopover start={data.startTime ?? null} end={data.endTime ?? null} onChange={(s, e) => patch({ startTime: s, endTime: e })}>
                 <Clock /> {time || "Add time"}
               </TimePopover>
             ) : time ? (
-              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+              <span className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground">
                 <Clock className="size-3" /> {time}
               </span>
             ) : null}
             {warning ? (
-              <Badge variant="outline" className="gap-1 border-amber-500/50 text-amber-700 dark:text-amber-400">
+              <span className="inline-flex shrink-0 items-center gap-1 font-medium text-coral-strong">
                 <AlertTriangle className="size-3" />
-                {warning.kind === "closedDay" ? "Closed on this day" : "Closed at this time"}
-              </Badge>
+                {warning.kind === "closedDay" ? "Closed this day" : "Closed then"}
+              </span>
             ) : null}
-            {loc.lat === null ? <span className="text-xs text-muted-foreground">Not on map</span> : null}
+            {loc.address ? <span className="truncate">{loc.address}</span> : loc.lat === null ? <span className="truncate">Not on the map</span> : null}
           </div>
-          <RichText
-            doc={data.note}
-            editable={editable}
-            placeholder="Add a note"
-            onChange={(doc: RichDoc | null) => patch({ note: doc }, "note")}
-          />
+          {data.note || (editable && noteOpen) ? (
+            <RichText
+              doc={data.note}
+              editable={editable}
+              placeholder="Add a note"
+              onChange={(doc: RichDoc | null) => patch({ note: doc }, "note")}
+              className="mt-0.5 text-[13px] text-muted-foreground"
+            />
+          ) : null}
         </div>
+        <PlaceThumb src={photo} onSelect={() => select(block.id)} />
         {controls}
       </div>
     </>
@@ -289,7 +340,9 @@ function TimePopover({
         setOpen(o);
       }}
     >
-      <PopoverTrigger render={<Button variant="ghost" size="xs" className={cn("-ml-1.5 text-muted-foreground", start && "text-foreground")} />}>
+      <PopoverTrigger
+        render={<Button variant="ghost" size="xs" className={cn("-ml-1.5 h-5 shrink-0 px-1.5 text-[13px] font-normal text-muted-foreground", start && "font-medium text-foreground")} />}
+      >
         {children}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-64 space-y-3">
@@ -335,9 +388,11 @@ function NoteBlock({ block, editable, patch, controls }: InnerProps) {
   return (
     <>
       <SuggestedRow block={block} patch={patch} />
-      <div className="flex items-start gap-2.5">
-        <StickyNote className="mt-1 size-4 shrink-0 text-muted-foreground" />
-        <div className="min-w-0 flex-1">
+      <div className={cn("flex items-start gap-3 py-2.5 pl-3.5", controls ? "pr-1" : "pr-3.5")}>
+        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-sun-soft">
+          <StickyNote className="size-4" />
+        </span>
+        <div className="min-w-0 flex-1 pt-0.5">
           <RichText doc={data.doc} editable={editable} placeholder="Write a note" onChange={(doc) => patch({ doc }, "doc")} />
         </div>
         {controls}
@@ -360,7 +415,10 @@ function ChecklistBlock({ block, editable, patch, controls }: InnerProps) {
   };
 
   return (
-    <div className="flex items-start gap-2.5">
+    <div className={cn("flex items-start gap-3 py-2.5 pl-3.5", controls ? "pr-1" : "pr-3.5")}>
+      <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-secondary">
+        <ListChecks className="size-4" />
+      </span>
       <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex items-center gap-2">
           <Input
@@ -370,7 +428,7 @@ function ChecklistBlock({ block, editable, patch, controls }: InnerProps) {
             placeholder="Checklist"
             aria-label="Checklist title"
             maxLength={200}
-            className="h-7 border-transparent bg-transparent px-1 font-medium shadow-none focus-visible:border-input dark:bg-transparent"
+            className="h-7 rounded-md border-transparent bg-transparent px-1 font-semibold shadow-none focus-visible:border-input dark:bg-transparent"
           />
           {items.length ? (
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -407,7 +465,7 @@ function ChecklistBlock({ block, editable, patch, controls }: InnerProps) {
                   }
                 }}
                 className={cn(
-                  "h-7 flex-1 border-transparent bg-transparent px-1 shadow-none focus-visible:border-input dark:bg-transparent",
+                  "h-7 flex-1 rounded-md border-transparent bg-transparent px-1 shadow-none focus-visible:border-input dark:bg-transparent",
                   item.done && "text-muted-foreground line-through",
                 )}
               />
@@ -442,13 +500,13 @@ function ReservationBlock({ block, editable, patch, controls }: InnerProps) {
   const meta = RESERVATION_META[type];
   const s = summarize(block);
   return (
-    <div className="flex items-start gap-2.5">
-      <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md bg-muted">
-        <meta.icon className="size-3.5" />
+    <div className={cn("flex items-start gap-3 py-2.5 pl-3.5", controls ? "pr-1" : "pr-3.5")}>
+      <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary-strong">
+        <meta.icon className="size-4" />
       </span>
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex items-start gap-1">
-          <p className="min-w-0 flex-1 font-medium leading-snug">{s.title}</p>
+          <p className="min-w-0 flex-1 pt-0.5 text-base leading-snug font-semibold">{s.title}</p>
           {editable ? (
             <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Edit ${meta.label.toLowerCase()}`} onClick={() => setEditing(true)}>
               <Pencil />

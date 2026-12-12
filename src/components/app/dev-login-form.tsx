@@ -30,14 +30,14 @@ export function DevLoginForm({ next, withDivider }: { next: string; withDivider:
   };
 
   return (
-    <form onSubmit={submit} className="space-y-3">
-      {withDivider ? <p className="text-center text-xs text-muted-foreground">or, on this computer only</p> : null}
-      <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+    <form onSubmit={submit} className="space-y-3.5">
+      {withDivider ? <p className="text-center text-[13px] text-muted-foreground">or, on this computer only</p> : null}
+      <p className="rounded-[14px] bg-sun-soft px-3.5 py-2.5 text-[13px] leading-snug text-foreground">
         Local test sign-in: no password, and switched off automatically once the app is deployed.
       </p>
       <div className="space-y-1.5">
         <Label htmlFor="dev-name">Name</Label>
-        <Input id="dev-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required className="h-10" />
+        <Input id="dev-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required />
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="dev-email">Email</Label>
@@ -48,7 +48,6 @@ export function DevLoginForm({ next, withDivider }: { next: string; withDivider:
           onChange={(e) => setEmail(e.target.value)}
           autoComplete="email"
           required
-          className="h-10"
         />
       </div>
       {error ? (
@@ -56,7 +55,7 @@ export function DevLoginForm({ next, withDivider }: { next: string; withDivider:
           {error}
         </p>
       ) : null}
-      <Button type="submit" variant={withDivider ? "outline" : "default"} className="h-10 w-full" disabled={busy}>
+      <Button type="submit" variant={withDivider ? "secondary" : "default"} className="h-12 w-full text-base font-semibold" disabled={busy}>
         {busy ? "Signing in…" : "Continue"}
       </Button>
     </form>

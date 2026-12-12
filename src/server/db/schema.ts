@@ -9,6 +9,7 @@ import {
   primaryKey,
   index,
 } from "drizzle-orm/pg-core";
+import type { TripCover } from "@/lib/trip/types";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
@@ -46,6 +47,8 @@ export const trips = pgTable(
     endDate: date("end_date", { mode: "string" }),
     currency: text("currency").notNull().default("USD"),
     budgetAmount: doublePrecision("budget_amount"),
+    /** Cover photo (see TripCover). null = not chosen yet. */
+    cover: jsonb("cover").$type<TripCover>(),
     /** Bumped on every accepted change; clients poll it to detect tripmates' edits. */
     version: integer("version").notNull().default(1),
     createdAt: createdAt(),
@@ -98,7 +101,7 @@ export const sections = pgTable(
     date: date("date", { mode: "string" }),
     position: text("position").notNull(),
     note: jsonb("note"),
-    color: text("color").notNull().default("#ef4444"),
+    color: text("color").notNull().default("#0a7c8c"),
     travelMode: text("travel_mode").notNull().default("drive"),
     createdAt: createdAt(),
   },

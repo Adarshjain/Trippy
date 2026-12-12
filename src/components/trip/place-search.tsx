@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Command as CommandPrimitive } from "cmdk";
-import { Loader2, MapPin, PenLine, Search } from "lucide-react";
+import { Loader2, MapPin, PenLine, Plus } from "lucide-react";
 import { nanoid } from "nanoid";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -114,12 +114,8 @@ export function PlaceSearch({
         }
       }}
     >
-      <div className="flex h-10 items-center gap-2 rounded-lg border border-input bg-background px-3 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30">
-        {picking || loading ? (
-          <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />
-        ) : (
-          <Search className="size-4 shrink-0 text-muted-foreground" />
-        )}
+      <div className="flex h-11 items-center gap-2 rounded-[14px] px-3.5 text-primary-strong focus-within:ring-3 focus-within:ring-ring/40 focus-within:ring-inset">
+        {picking || loading ? <Loader2 className="size-[18px] shrink-0 animate-spin" /> : <Plus className="size-[18px] shrink-0" />}
         <CommandPrimitive.Input
           value={query}
           onValueChange={(v) => {
@@ -131,14 +127,14 @@ export function PlaceSearch({
           placeholder={placeholder}
           disabled={picking}
           enterKeyHint="search"
-          className="h-full w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          className="h-full w-full min-w-0 bg-transparent text-base text-foreground outline-none placeholder:text-sm placeholder:font-semibold placeholder:text-primary-strong focus:placeholder:font-normal focus:placeholder:text-muted-foreground lg:text-sm"
         />
       </div>
       <CommandPrimitive.List
         hidden={!showList}
         // Keep focus in the input when a row is pressed, so the press registers before blur closes the list.
         onMouseDown={(e) => e.preventDefault()}
-        className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg"
+        className="absolute inset-x-1.5 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg"
       >
         {suggestions.map((s) => (
           <CommandPrimitive.Item

@@ -80,10 +80,10 @@ export function ImportScreen({ user, initialTab }: { user: Viewer; initialTab: "
   return (
     <div className="mx-auto w-full max-w-2xl px-4 pb-16">
       <header className="flex items-center gap-2 py-3">
-        <Button variant="ghost" size="icon-lg" nativeButton={false} render={<Link href="/" />} aria-label="Back to all trips">
+        <Button variant="secondary" size="icon-lg" className="size-11" nativeButton={false} render={<Link href="/" />} aria-label="Back to all trips">
           <ArrowLeft />
         </Button>
-        <h1 className="flex-1 font-heading text-lg font-semibold">Import a trip</h1>
+        <h1 className="flex-1 font-heading text-xl font-bold tracking-tight">Import a trip</h1>
         <UserMenu user={user} />
       </header>
 
@@ -91,7 +91,7 @@ export function ImportScreen({ user, initialTab }: { user: Viewer; initialTab: "
         <PreviewCard preview={preview} onBack={() => setPreview(null)} onChange={(plan) => setPreview({ ...preview, plan })} />
       ) : (
         <Tabs defaultValue={initialTab} className="gap-5">
-          <TabsList className="w-full">
+          <TabsList className="h-12 w-full">
             <TabsTrigger value="ai">From an AI chat</TabsTrigger>
             <TabsTrigger value="wanderlog">From Wanderlog</TabsTrigger>
           </TabsList>
@@ -109,9 +109,9 @@ export function ImportScreen({ user, initialTab }: { user: Viewer; initialTab: "
 
 function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-2.5">
-      <h2 className="flex items-center gap-2 font-medium">
-        <span className="grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{n}</span>
+    <section className="space-y-3 rounded-[22px] border bg-card p-4">
+      <h2 className="flex items-center gap-2.5 font-heading text-lg font-bold tracking-tight">
+        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">{n}</span>
         {title}
       </h2>
       {children}
@@ -121,7 +121,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 
 function ErrorNote({ children }: { children: React.ReactNode }) {
   return (
-    <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+    <p role="alert" className="rounded-[14px] bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
       {children}
     </p>
   );
@@ -157,13 +157,13 @@ function AiImport({ onReady }: { onReady: (r: ImportResult) => Promise<void> }) 
   };
 
   return (
-    <form onSubmit={submit} className="space-y-7">
-      <p className="text-sm text-muted-foreground">
+    <form onSubmit={submit} className="space-y-5">
+      <p className="text-[15px] text-muted-foreground">
         Planned a trip with ChatGPT, Claude, Gemini or another chatbot? Have it write the plan in a format Trippy can read.
       </p>
       <Step n={1} title="Send this message in the same chat">
-        <Textarea readOnly value={AI_IMPORT_PROMPT} aria-label="Prompt to copy" onFocus={(e) => e.currentTarget.select()} className="max-h-44 min-h-28 overflow-y-auto font-mono text-xs md:text-xs" />
-        <Button type="button" variant="outline" className="h-10" onClick={copyPrompt}>
+        <Textarea readOnly value={AI_IMPORT_PROMPT} aria-label="Prompt to copy" onFocus={(e) => e.currentTarget.select()} className="max-h-44 min-h-28 overflow-y-auto font-mono text-xs" />
+        <Button type="button" variant="secondary" className="h-11 px-5 text-sm font-semibold" onClick={copyPrompt}>
           {copied ? <Check /> : <ClipboardCopy />} {copied ? "Copied" : "Copy prompt"}
         </Button>
       </Step>
@@ -177,10 +177,10 @@ function AiImport({ onReady }: { onReady: (r: ImportResult) => Promise<void> }) 
           onChange={(e) => setText(e.target.value)}
           placeholder={'{ "trippy": 1, "title": "…", "days": [ … ] }'}
           spellCheck={false}
-          className="max-h-72 min-h-36 overflow-y-auto font-mono text-xs md:text-xs"
+          className="max-h-72 min-h-36 overflow-y-auto font-mono text-xs"
         />
         {error ? <ErrorNote>{error}</ErrorNote> : null}
-        <Button type="submit" className="h-10" disabled={busy || !text.trim()}>
+        <Button type="submit" className="h-12 px-6 text-base font-semibold" disabled={busy || !text.trim()}>
           {busy ? <Loader2 className="animate-spin" /> : null} {busy ? "Finding places" : "Preview trip"}
         </Button>
       </Step>
@@ -224,30 +224,30 @@ function WanderlogImport({ onReady }: { onReady: (r: ImportResult) => Promise<vo
   };
 
   return (
-    <div className="space-y-7">
-      <p className="text-sm text-muted-foreground">
+    <div className="space-y-5">
+      <p className="text-[15px] text-muted-foreground">
         Brings over lists, days, places, notes, checklists, expenses, hotels, trains, buses and ferries. Flights, rental cars and cruises aren&rsquo;t copied yet: add those by hand afterwards.
       </p>
-      <form onSubmit={fromLink} className="space-y-2.5">
-        <h2 className="font-medium">Trip you can open with a link</h2>
-        <p className="text-sm text-muted-foreground">In Wanderlog, open the trip, choose Share, and copy the view link.</p>
+      <form onSubmit={fromLink} className="space-y-3 rounded-[22px] border bg-card p-4">
+        <h2 className="font-heading text-lg font-bold tracking-tight">Trip you can open with a link</h2>
+        <p className="text-[13px] text-muted-foreground">In Wanderlog, open the trip, choose Share, and copy the view link.</p>
         <div className="flex gap-2">
           <Label htmlFor="wl-url" className="sr-only">
             Wanderlog link
           </Label>
-          <Input id="wl-url" type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://wanderlog.com/view/…" required className="h-10 flex-1" />
-          <Button type="submit" className="h-10" disabled={busy !== null || !url.trim()}>
+          <Input id="wl-url" type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://wanderlog.com/view/…" required className="flex-1" />
+          <Button type="submit" className="h-12 px-6 text-base font-semibold" disabled={busy !== null || !url.trim()}>
             {busy === "link" ? <Loader2 className="animate-spin" /> : null} Fetch
           </Button>
         </div>
       </form>
-      <div className="space-y-2.5">
-        <h2 className="font-medium">Private trip</h2>
-        <p className="text-sm text-muted-foreground">
+      <div className="space-y-3 rounded-[22px] border bg-card p-4">
+        <h2 className="font-heading text-lg font-bold tracking-tight">Private trip</h2>
+        <p className="text-[13px] text-muted-foreground">
           Open the trip in your browser while signed in to Wanderlog, save the page (File &rsaquo; Save Page As &rsaquo; Web Page), then choose the saved file here.
         </p>
         <input ref={fileRef} type="file" accept=".html,.htm,text/html" className="sr-only" id="wl-file" onChange={(e) => fromFile(e.target.files?.[0])} />
-        <Button type="button" variant="outline" className="h-10" disabled={busy !== null} onClick={() => fileRef.current?.click()}>
+        <Button type="button" variant="secondary" className="h-11 px-5 text-sm font-semibold" disabled={busy !== null} onClick={() => fileRef.current?.click()}>
           {busy === "file" ? <Loader2 className="animate-spin" /> : <FileUp />} Choose saved page
         </Button>
       </div>
@@ -293,8 +293,8 @@ function PreviewCard({ preview, onBack, onChange }: { preview: Preview; onBack: 
     <div className="space-y-5">
       <div className="space-y-1.5">
         <Label htmlFor="import-title">Trip name</Label>
-        <Input id="import-title" value={plan.title} onChange={(e) => onChange({ ...plan, title: e.target.value })} maxLength={200} className="h-10" />
-        <p className="text-sm text-muted-foreground">
+        <Input id="import-title" value={plan.title} onChange={(e) => onChange({ ...plan, title: e.target.value })} maxLength={200} />
+        <p className="text-[13px] text-muted-foreground">
           {[
             plan.startDate ? fmtDateRange(plan.startDate, plan.endDate) : "No dates",
             days ? `${days} ${days === 1 ? "day" : "days"}` : null,
@@ -307,10 +307,10 @@ function PreviewCard({ preview, onBack, onChange }: { preview: Preview; onBack: 
       </div>
 
       {notes.length ? (
-        <ul className="space-y-1.5 rounded-xl border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+        <ul className="space-y-1.5 rounded-[18px] border border-sun/60 bg-sun-soft p-3.5 text-sm text-foreground">
           {notes.map((w) => (
             <li key={w} className="flex gap-2">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-coral-strong" />
               <span>{w}</span>
             </li>
           ))}
@@ -319,8 +319,8 @@ function PreviewCard({ preview, onBack, onChange }: { preview: Preview; onBack: 
 
       <ol className="space-y-3">
         {plan.sections.map((s, i) => (
-          <li key={i} className="rounded-xl border bg-card p-3">
-            <h3 className="font-medium">
+          <li key={i} className="rounded-[18px] border bg-card p-4">
+            <h3 className="font-heading text-base font-bold tracking-tight">
               {s.kind === "day" && s.date ? fmtDay(s.date) : s.title || "Untitled list"}
               {s.kind === "day" && s.title ? <span className="font-normal text-muted-foreground"> · {s.title}</span> : null}
             </h3>
@@ -330,7 +330,7 @@ function PreviewCard({ preview, onBack, onChange }: { preview: Preview; onBack: 
                   <li key={j} className="flex items-start gap-2">
                     {item.type === "place" ? (
                       <>
-                        {isLocated(item) ? <MapPin className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> : <MapPinOff className="mt-0.5 size-4 shrink-0 text-amber-600" />}
+                        {isLocated(item) ? <MapPin className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> : <MapPinOff className="mt-0.5 size-4 shrink-0 text-coral-strong" />}
                         <span className="min-w-0">
                           {item.name}
                           {item.address ? <span className="block truncate text-xs text-muted-foreground">{item.address}</span> : null}
@@ -368,11 +368,11 @@ function PreviewCard({ preview, onBack, onChange }: { preview: Preview; onBack: 
       </ol>
 
       {error ? <ErrorNote>{error}</ErrorNote> : null}
-      <div className="sticky bottom-0 -mx-4 flex gap-2 border-t bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <Button variant="outline" className="h-10" onClick={onBack} disabled={busy}>
+      <div className="sticky bottom-0 -mx-4 flex gap-2 border-t border-border bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <Button variant="secondary" className="h-12 px-6 text-base font-semibold" onClick={onBack} disabled={busy}>
           Back
         </Button>
-        <Button className="h-10 flex-1" onClick={create} disabled={busy}>
+        <Button className="h-12 flex-1 text-base font-semibold" onClick={create} disabled={busy}>
           {busy ? <Loader2 className="animate-spin" /> : null} Create trip
         </Button>
       </div>

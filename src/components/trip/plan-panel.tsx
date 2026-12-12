@@ -18,14 +18,14 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSo
 import {
   ArrowDown,
   ArrowUp,
-  CalendarDays,
   ChevronDown,
   ListChecks,
   ListPlus,
   Loader2,
+  MoreHorizontal,
   MoreVertical,
   Palette,
-  Plus,
+  Pencil,
   Route,
   StickyNote,
   Trash2,
@@ -49,7 +49,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { api, errorMessage } from "@/lib/client/http";
-import { fmtDay } from "@/lib/format";
+import { fmtDayHead } from "@/lib/format";
 import { formatDuration } from "@/lib/geo";
 import { blocksOf, byPosition, positionAt, positionAtEnd, setDatesOps, type Op } from "@/lib/trip/ops";
 import { RESERVATION_TYPES, SECTION_COLORS, TRAVEL_MODES, type Block, type BlockType, type ReservationType, type Section, type TravelMode } from "@/lib/trip/types";
@@ -200,34 +200,37 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
         setOrder(null);
       }}
     >
-      <div className="space-y-6 p-4 pb-28 lg:pb-10">
-        <div className="space-y-4">
-          {lists.map(render)}
-          {canEdit ? (
-            <Button variant="outline" size="sm" onClick={addList}>
-              <ListPlus /> Add a list
-            </Button>
-          ) : null}
-        </div>
-        <div className="space-y-4">
-          <h2 className="flex items-center gap-2 font-heading text-lg font-semibold">
-            <CalendarDays className="size-4" /> Itinerary
-          </h2>
-          {days.length ? (
-            days.map(render)
-          ) : (
-            <div className="space-y-3 rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-              <p>
-                {hasDates
-                  ? "No days yet."
-                  : canEdit
-                    ? "Set the trip dates to get a section for each day. Lists above are for places you haven't put on a day yet."
-                    : "No dates have been set for this trip yet."}
-              </p>
-              {canEdit && !hasDates ? <DateRangePicker start={null} end={null} onChange={setDates} className="h-10" /> : null}
-            </div>
-          )}
-        </div>
+      <div className="space-y-5 px-4 pt-4 pb-28 lg:px-5 lg:pt-3 lg:pb-10">
+        {lists.length ? (
+          <>
+            {lists.map(render)}
+            {canEdit ? (
+              <Button variant="secondary" className="h-10 gap-1.5 px-4 text-sm font-semibold" onClick={addList}>
+                <ListPlus className="size-[18px]" /> Add a list
+              </Button>
+            ) : null}
+            <h2 className="pt-2 font-heading text-xl font-bold tracking-tight">Itinerary</h2>
+          </>
+        ) : null}
+        {days.length ? (
+          days.map(render)
+        ) : (
+          <div className="space-y-3 rounded-[18px] border border-dashed border-dash bg-card p-6 text-center text-[15px] text-muted-foreground">
+            <p>
+              {hasDates
+                ? "No days yet."
+                : canEdit
+                  ? "Set the trip dates to get a card for each day. Lists hold places you haven't put on a day yet."
+                  : "No dates have been set for this trip yet."}
+            </p>
+            {canEdit && !hasDates ? <DateRangePicker start={null} end={null} onChange={setDates} className="h-11" /> : null}
+          </div>
+        )}
+        {canEdit && !lists.length ? (
+          <Button variant="ghost" className="-ml-2 h-11 gap-1.5 px-3 text-sm font-semibold text-primary-strong hover:text-primary-strong" onClick={addList}>
+            <ListPlus className="size-[18px]" /> Add a list for places without a day
+          </Button>
+        ) : null}
       </div>
       <DragOverlay dropAnimation={null}>
         {active ? <DragPreview block={active} /> : null}
@@ -246,7 +249,7 @@ function DragPreview({ block }: { block: Block }) {
         : block.type === "checklist"
           ? "Checklist"
           : RESERVATION_META[block.type as ReservationType].label;
-  return <div className="cursor-grabbing rounded-xl border bg-card px-3 py-2.5 text-sm font-medium shadow-lg">{label}</div>;
+  return <div className="cursor-grabbing rounded-2xl border bg-card px-3.5 py-3 text-[15px] font-semibold shadow-[0_12px_32px_rgb(27_39_56/0.2)]">{label}</div>;
 }
 
 function SectionCard({
@@ -274,6 +277,7 @@ function SectionCard({
   const mergePlaces = useTrip((s) => s.mergePlaces);
   const [adding, setAdding] = useState<ReservationType | null>(null);
   const [optimizing, setOptimizing] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
   const { setNodeRef, isOver } = useDroppable({ id: `${SECTION_DROP}${section.id}` });
 
   const update = (patch: Partial<Omit<Section, "id" | "kind">>, key?: string) =>
@@ -351,51 +355,76 @@ function SectionCard({
 
   const isDay = section.kind === "day";
   const placeCount = Object.keys(numbers).length;
+  const titleId = `section-title-${section.id}`;
+  const dot = <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: section.color }} aria-hidden />;
+  const chevron = <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", collapsed && "-rotate-90")} />;
+  const toggle = "flex h-9 shrink-0 items-center gap-2 rounded-full pr-1.5 pl-1 outline-none hover:bg-secondary focus-visible:ring-3 focus-visible:ring-ring/50";
 
   return (
-    <section ref={setNodeRef} aria-label={sectionLabel(section)} className={cn("rounded-2xl border bg-muted/30 transition-colors", isOver && "border-foreground/30 bg-muted/60")}>
-      <header className="flex items-center gap-1.5 p-2 pl-3">
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? "Expand" : "Collapse"}
-          className="grid size-7 shrink-0 place-items-center rounded-md outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
-        >
-          <ChevronDown className={cn("size-4 transition-transform", collapsed && "-rotate-90")} />
-        </button>
-        <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: section.color }} aria-hidden />
-        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
-          {isDay && section.date ? <h3 className="shrink-0 font-heading font-semibold">{fmtDay(section.date)}</h3> : null}
-          {canEdit ? (
-            <input
-              id={`section-title-${section.id}`}
-              value={section.title}
-              onChange={(e) => update({ title: e.target.value }, "title")}
-              placeholder={isDay ? "Add a title" : "Name this list"}
-              aria-label={isDay ? "Day title" : "List name"}
-              maxLength={300}
-              className={cn(
-                "min-w-24 flex-1 rounded-sm bg-transparent outline-none placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-ring/50",
-                isDay ? "text-sm text-muted-foreground focus:text-foreground" : "font-heading font-semibold",
-              )}
-            />
-          ) : section.title ? (
-            <span className={cn("min-w-0 truncate", isDay ? "text-sm text-muted-foreground" : "font-heading font-semibold")}>{section.title}</span>
-          ) : !isDay ? (
-            <span className="font-heading font-semibold">Untitled list</span>
-          ) : null}
-        </div>
-        {collapsed && placeCount ? <span className="shrink-0 text-xs text-muted-foreground">{placeCount} {placeCount === 1 ? "place" : "places"}</span> : null}
+    <section ref={setNodeRef} aria-label={sectionLabel(section)}>
+      <header className="flex min-h-9 items-center gap-1.5">
+        {isDay && section.date ? (
+          <h3 className="-ml-1 shrink-0">
+            <button type="button" onClick={onToggle} aria-expanded={!collapsed} className={toggle}>
+              {dot}
+              <span className="font-heading text-lg leading-none font-bold tracking-tight lg:text-[19px]">{fmtDayHead(section.date)}</span>
+              {chevron}
+            </button>
+          </h3>
+        ) : (
+          <button type="button" onClick={onToggle} aria-expanded={!collapsed} aria-label={collapsed ? "Expand" : "Collapse"} className={cn(toggle, "-ml-1")}>
+            {dot}
+            {chevron}
+          </button>
+        )}
+        {canEdit ? (
+          <input
+            id={titleId}
+            value={section.title}
+            onChange={(e) => update({ title: e.target.value }, "title")}
+            placeholder={isDay ? "Add a title" : "Name this list"}
+            aria-label={isDay ? "Day title" : "List name"}
+            maxLength={300}
+            className={cn(
+              "h-9 min-w-0 flex-1 truncate rounded-md bg-transparent outline-none focus-visible:ring-3 focus-visible:ring-ring/40",
+              isDay
+                ? "px-1 text-base text-muted-foreground placeholder:text-transparent hover:placeholder:text-muted-foreground/60 focus:text-foreground focus:placeholder:text-muted-foreground/60 lg:text-sm"
+                : "font-heading text-lg font-bold tracking-tight placeholder:text-muted-foreground/70 lg:text-[19px]",
+            )}
+          />
+        ) : (
+          <span className={cn("min-w-0 flex-1 truncate", isDay ? "px-1 text-sm text-muted-foreground" : "font-heading text-lg font-bold tracking-tight lg:text-[19px]")}>
+            {section.title || (isDay ? "" : "Untitled list")}
+          </span>
+        )}
         {optimizing ? <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" /> : null}
+        {placeCount ? (
+          <span className="shrink-0 text-[13px] text-muted-foreground">
+            {placeCount} {placeCount === 1 ? "place" : "places"}
+          </span>
+        ) : null}
         {canEdit ? (
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="shrink-0" aria-label="Section options" />}>
-              <MoreVertical />
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="-my-1 -mr-2 size-11 shrink-0 text-muted-foreground lg:-mr-1.5 lg:size-9" aria-label="Section options" />}>
+              <MoreVertical className="size-[18px]" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               {isDay ? (
                 <>
+                  <DropdownMenuItem onClick={() => requestAnimationFrame(() => document.getElementById(titleId)?.focus())}>
+                    <Pencil /> {section.title ? "Edit day title" : "Add a day title"}
+                  </DropdownMenuItem>
+                  {!section.note && !noteOpen ? (
+                    <DropdownMenuItem
+                      onClick={() => {
+                        if (collapsed) onToggle();
+                        setNoteOpen(true);
+                      }}
+                    >
+                      <StickyNote /> Add day notes
+                    </DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuSeparator />
                   <DropdownMenuGroup>
                     <DropdownMenuLabel>Getting around</DropdownMenuLabel>
                     <DropdownMenuRadioGroup value={section.travelMode} onValueChange={(v) => update({ travelMode: v as TravelMode })}>
@@ -411,6 +440,15 @@ function SectionCard({
                     <Route /> Optimise stop order
                   </DropdownMenuItem>
                 </>
+              ) : !section.note && !noteOpen ? (
+                <DropdownMenuItem
+                  onClick={() => {
+                    if (collapsed) onToggle();
+                    setNoteOpen(true);
+                  }}
+                >
+                  <StickyNote /> Add notes
+                </DropdownMenuItem>
               ) : null}
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
@@ -449,61 +487,69 @@ function SectionCard({
       </header>
 
       {!collapsed ? (
-        <div className="space-y-2 px-3 pb-3">
-          {canEdit || section.note ? (
-            <RichText doc={section.note} editable={canEdit} placeholder={isDay ? "Notes for the day" : "Notes for this list"} onChange={(note) => update({ note }, "note")} className="text-muted-foreground" />
+        <>
+          {section.note || (canEdit && noteOpen) ? (
+            <RichText
+              doc={section.note}
+              editable={canEdit}
+              placeholder={isDay ? "Notes for the day" : "Notes for this list"}
+              onChange={(note) => update({ note }, "note")}
+              className="mt-0.5 px-1 text-sm text-muted-foreground"
+            />
           ) : null}
-          <SortableContext items={blocks.map((b) => b.id)} strategy={verticalListSortingStrategy}>
-            <ul className={cn("space-y-2", !blocks.length && "hidden")}>
-              {blocks.map((b) => (
-                <BlockCard key={b.id} block={b} section={section} number={numbers[b.id]} />
-              ))}
-            </ul>
-          </SortableContext>
-          {!blocks.length && !canContribute ? <p className="py-2 text-sm text-muted-foreground">Nothing here yet.</p> : null}
-          {canContribute ? (
-            <div className="flex items-center gap-2 pt-1">
-              <PlaceSearch
-                onPick={onPick}
-                bias={biasMarker ? { lat: biasMarker.lat, lng: biasMarker.lng } : null}
-                placeholder={suggesting ? "Suggest a place" : "Add a place"}
-                className="min-w-0 flex-1"
-              />
-              <DropdownMenu>
-                <DropdownMenuTrigger render={<Button variant="outline" size="icon-lg" className="size-10 shrink-0" aria-label="Add something else" />}>
-                  <Plus />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuItem onClick={() => addBlock("note", {})}>
-                    <StickyNote /> Note
-                  </DropdownMenuItem>
-                  {canEdit ? (
-                    <>
-                      <DropdownMenuItem
-                        onClick={() => {
-                          const itemId = newId();
-                          addBlock("checklist", { title: "", items: [{ id: itemId, text: "", done: false }] });
-                          requestAnimationFrame(() => document.getElementById(`chk-${itemId}`)?.focus());
-                        }}
-                      >
-                        <ListChecks /> Checklist
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      {RESERVATION_TYPES.map((t) => {
-                        const meta = RESERVATION_META[t];
-                        return (
-                          <DropdownMenuItem key={t} onClick={() => setAdding(t)}>
-                            <meta.icon /> {meta.label}
-                          </DropdownMenuItem>
-                        );
-                      })}
-                    </>
-                  ) : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          ) : null}
-        </div>
+          <div className={cn("mt-2 rounded-[18px] border bg-card transition-colors", isOver && "border-primary/60")}>
+            <SortableContext items={blocks.map((b) => b.id)} strategy={verticalListSortingStrategy}>
+              <ul className={cn("overflow-hidden rounded-t-[17px]", !canContribute && "rounded-b-[17px]", !blocks.length && "hidden")}>
+                {blocks.map((b) => (
+                  <BlockCard key={b.id} block={b} section={section} number={numbers[b.id]} />
+                ))}
+              </ul>
+            </SortableContext>
+            {!blocks.length && !canContribute ? <p className="px-3.5 py-4 text-sm text-muted-foreground">Nothing here yet.</p> : null}
+            {canContribute ? (
+              <div className={cn("flex items-center", blocks.length > 0 && "border-t border-dashed border-dash")}>
+                <PlaceSearch
+                  onPick={onPick}
+                  bias={biasMarker ? { lat: biasMarker.lat, lng: biasMarker.lng } : null}
+                  placeholder={suggesting ? "Suggest a place" : "Add a place"}
+                  className="min-w-0 flex-1"
+                />
+                <DropdownMenu>
+                  <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="mr-1 size-10 shrink-0 text-muted-foreground" aria-label="Add something else" />}>
+                    <MoreHorizontal className="size-[18px]" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-48">
+                    <DropdownMenuItem onClick={() => addBlock("note", {})}>
+                      <StickyNote /> Note
+                    </DropdownMenuItem>
+                    {canEdit ? (
+                      <>
+                        <DropdownMenuItem
+                          onClick={() => {
+                            const itemId = newId();
+                            addBlock("checklist", { title: "", items: [{ id: itemId, text: "", done: false }] });
+                            requestAnimationFrame(() => document.getElementById(`chk-${itemId}`)?.focus());
+                          }}
+                        >
+                          <ListChecks /> Checklist
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        {RESERVATION_TYPES.map((t) => {
+                          const meta = RESERVATION_META[t];
+                          return (
+                            <DropdownMenuItem key={t} onClick={() => setAdding(t)}>
+                              <meta.icon /> {meta.label}
+                            </DropdownMenuItem>
+                          );
+                        })}
+                      </>
+                    ) : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            ) : null}
+          </div>
+        </>
       ) : null}
 
       {adding ? (

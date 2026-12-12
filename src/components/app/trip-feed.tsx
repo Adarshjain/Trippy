@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { differenceInCalendarDays, parseISO } from "date-fns";
-import { ArrowLeft, Download, MapPin, MoreVertical, Plus, RotateCcw, Trash2, Users } from "lucide-react";
+import { ArrowLeft, Download, ImageOff, Images, MoreVertical, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { cn } from "cn";
 import { useLatest } from "@/lib/client/hooks";
 import { DateRangePicker } from "@/components/app/date-range-picker";
 import { Logo } from "@/components/app/logo";
+import { PeopleStack } from "@/components/app/people-stack";
+import { CoverCredit, coverPhoto, sceneFor, TripCover, tripMoment } from "@/components/app/trip-cover";
 import { UserMenu, type Viewer } from "@/components/app/user-menu";
 import {
   AlertDialog,
@@ -20,16 +23,19 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, errorMessage } from "@/lib/client/http";
-import { fmtDateRange } from "@/lib/format";
-import { ROLE_LABEL } from "@/lib/trip/types";
+import { fmtTripDates, tripDays } from "@/lib/format";
+import { canEdit, ROLE_LABEL, type TripCover as Cover } from "@/lib/trip/types";
 import type { TripCard } from "@/server/trips";
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const DOT = { soon: "bg-coral", now: "bg-lagoon", past: "bg-muted-foreground/60", someday: "bg-sun" } as const;
+const SCENE_NAME = { beach: "Beach", mountains: "Mountain", city: "City", hills: "Hills", desert: "Desert", night: "Night sky" } as const;
 
 export function TripFeed({ user, initialTrips }: { user: Viewer; initialTrips: TripCard[] }) {
   const router = useRouter();
@@ -53,11 +59,42 @@ export function TripFeed({ user, initialTrips }: { user: Viewer; initialTrips: T
     reloadRef.current().catch(() => null);
   }, [reloadRef]);
 
+  const setCover = (id: string, cover: Cover | null) => setTrips((list) => list.map((t) => (t.id === id ? { ...t, cover } : t)));
+
+  // Trips made before cover photos existed get one looked up the first time their card is shown.
+  const lookedUp = useRef(false);
+  useEffect(() => {
+    if (lookedUp.current) return;
+    const missing = initialTrips.filter((t) => t.cover === null && canEdit(t.role)).slice(0, 8);
+    if (!missing.length) return;
+    lookedUp.current = true;
+    void (async () => {
+      for (const t of missing) {
+        try {
+          const { cover } = await api<{ cover: Cover | null }>(`/api/trips/${t.id}/cover`, { body: { action: "auto" } });
+          // null = photo lookups are switched off on this server; no point asking for the rest.
+          if (!cover) return;
+          setCover(t.id, cover);
+        } catch {
+          return;
+        }
+      }
+    })();
+  }, [initialTrips]);
+
   const run = async (fn: () => Promise<unknown>, done?: string) => {
     try {
       await fn();
       await reload();
       if (done) toast.success(done);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+  const changeCover = async (t: TripCard, action: "next" | "remove") => {
+    try {
+      const { cover } = await api<{ cover: Cover | null }>(`/api/trips/${t.id}/cover`, { body: { action } });
+      setCover(t.id, cover);
     } catch (err) {
       toast.error(errorMessage(err));
     }
@@ -74,86 +111,139 @@ export function TripFeed({ user, initialTrips }: { user: Viewer; initialTrips: T
   const isPast = (t: TripCard) => Boolean(t.endDate && differenceInCalendarDays(parseISO(t.endDate), today) < 0);
   const upcoming = trips.filter((t) => !isPast(t));
   const past = trips.filter(isPast);
+  const firstName = user.name.trim().split(/\s+/)[0];
 
-  const card = (t: TripCard) => (
-    <li key={t.id} className="group relative">
-      <Link
-        href={`/trip/${t.id}`}
-        className="flex h-full flex-col gap-3 rounded-xl border bg-card p-4 pr-11 text-card-foreground transition-colors outline-none hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+  const card = (t: TripCard) => {
+    const moment = tripMoment(t.startDate, t.endDate, today);
+    const days = tripDays(t.startDate, t.endDate);
+    const facts = [fmtTripDates(t.startDate, t.endDate, today), days > 1 ? `${days} days` : null, plural(t.placeCount, "place")].filter(Boolean);
+    return (
+      <li
+        key={t.id}
+        className="relative flex flex-col overflow-hidden rounded-[22px] border bg-card text-card-foreground shadow-[0_6px_20px_rgb(27_39_56/0.06)] transition-shadow hover:shadow-[0_10px_28px_rgb(27_39_56/0.12)] has-[h3>a:focus-visible]:ring-3 has-[h3>a:focus-visible]:ring-ring/60 lg:rounded-3xl dark:shadow-none"
       >
-        <div className="min-w-0">
-          <h3 className="truncate font-heading text-base font-semibold">{t.title}</h3>
-          <p className="truncate text-sm text-muted-foreground">{fmtDateRange(t.startDate, t.endDate)}</p>
-        </div>
-        <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-1">
-            <MapPin className="size-3.5" /> {t.placeCount} {t.placeCount === 1 ? "place" : "places"}
-          </span>
-          {t.memberCount > 1 ? (
-            <span className="inline-flex items-center gap-1">
-              <Users className="size-3.5" /> {t.memberCount}
+        <div className="relative h-31 lg:h-39">
+          <TripCover cover={t.cover} seed={t.id} title={t.title} />
+          <div className="absolute top-2.5 left-2.5 flex max-w-[calc(100%-4.25rem)] flex-wrap gap-1.5">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white py-[5px] pr-[11px] pl-[9px] text-[12.5px] leading-4 font-bold text-[#1b2738]">
+              <span className={cn("size-2 rounded-full", DOT[moment.tone])} />
+              {moment.label}
             </span>
-          ) : null}
-          {t.role !== "owner" ? <Badge variant="secondary">{ROLE_LABEL[t.role]}</Badge> : null}
+            {t.role !== "owner" ? (
+              <span className="inline-flex items-center rounded-full bg-[rgb(16_24_40/0.72)] px-2.5 py-[5px] text-[12px] leading-4 font-semibold text-white">
+                {ROLE_LABEL[t.role]}
+              </span>
+            ) : null}
+          </div>
+          <CoverCredit cover={t.cover} className="absolute right-2 bottom-2 z-10 max-w-[calc(100%-1rem)]" />
         </div>
-      </Link>
-      {t.role === "owner" ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={<Button variant="ghost" size="icon" className="absolute top-2 right-2" aria-label={`Options for ${t.title}`} />}
-          >
-            <MoreVertical />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() => run(() => api(`/api/trips/${t.id}`, { method: "PATCH", body: { trashed: true } }), "Moved to trash")}
+        <div className="flex flex-col gap-1 px-4 pt-3 pb-3.5 lg:px-[18px] lg:pt-3.5 lg:pb-4">
+          <h3 className="font-heading text-xl leading-tight font-bold tracking-tight lg:text-[22px]">
+            {/* The link is stretched over the whole card; the credit and menu sit above it. */}
+            <Link href={`/trip/${t.id}`} className="line-clamp-2 outline-none after:absolute after:inset-0">
+              {t.title}
+            </Link>
+          </h3>
+          <div className="flex items-center justify-between gap-3">
+            <span className="min-w-0 truncate text-sm text-muted-foreground">{facts.join(" · ")}</span>
+            <PeopleStack people={t.people} total={t.memberCount} />
+          </div>
+        </div>
+        {canEdit(t.role) ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="absolute top-1.5 right-1.5 z-10 size-11 text-white hover:bg-transparent hover:text-white aria-expanded:bg-transparent aria-expanded:text-white dark:hover:bg-transparent"
+                  aria-label={`Options for ${t.title}`}
+                />
+              }
             >
-              <Trash2 /> Move to trash
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
-    </li>
+              <span className="grid size-8 place-items-center rounded-full bg-[rgb(16_24_40/0.55)] transition-colors group-hover/button:bg-[rgb(16_24_40/0.75)]">
+                <MoreVertical />
+              </span>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuItem onClick={() => changeCover(t, "next")}>
+                <Images /> {coverPhoto(t.cover) ? "Change cover photo" : "Find a cover photo"}
+              </DropdownMenuItem>
+              {coverPhoto(t.cover) ? (
+                <DropdownMenuItem onClick={() => changeCover(t, "remove")}>
+                  <ImageOff /> Remove cover photo
+                </DropdownMenuItem>
+              ) : null}
+              {t.role === "owner" ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => run(() => api(`/api/trips/${t.id}`, { method: "PATCH", body: { trashed: true } }), "Moved to trash")}
+                  >
+                    <Trash2 /> Move to trash
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+      </li>
+    );
+  };
+
+  const grid = "grid gap-3.5 sm:grid-cols-[repeat(auto-fill,minmax(300px,1fr))] sm:gap-6";
+  const newTripButton = (
+    <Button onClick={() => setCreating(true)} className="h-11 gap-1.5 pr-4 pl-3 text-[15px] font-semibold shadow-[0_4px_12px_rgb(10_124_140/0.28)] dark:shadow-none">
+      <Plus className="size-[18px]" strokeWidth={2.4} /> New trip
+    </Button>
   );
 
   return (
     <div className="flex flex-1 flex-col">
-      <header className="sticky top-0 z-20 border-b bg-background/85 backdrop-blur">
-        <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-3 px-4">
-          <Logo />
+      <header className="mx-auto flex w-full max-w-[1184px] items-center justify-between gap-3 px-5 pt-4 sm:px-8 sm:pt-6">
+        <Logo />
+        <div className="flex items-center gap-2.5">
+          {showingTrash ? null : (
+            <>
+              <Button variant="secondary" nativeButton={false} render={<Link href="/import" />} className="hidden h-11 px-4 text-[15px] font-semibold sm:inline-flex">
+                <Download /> Import
+              </Button>
+              {newTripButton}
+            </>
+          )}
           <UserMenu user={user} />
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 space-y-8 px-4 py-6 pb-24">
+      <main className="mx-auto w-full max-w-[1184px] flex-1 px-5 pt-5 pb-24 sm:px-8 sm:pt-8">
         {showingTrash ? (
-          <section className="space-y-4">
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" size="icon" onClick={() => setTrash(null)} aria-label="Back to trips">
-                <ArrowLeft />
+          <section className="mx-auto max-w-2xl space-y-4">
+            <div className="flex items-center gap-2.5">
+              <Button variant="secondary" size="icon" className="size-11" onClick={() => setTrash(null)} aria-label="Back to trips">
+                <ArrowLeft className="size-5" />
               </Button>
-              <h1 className="font-heading text-xl font-semibold">Trash</h1>
+              <h1 className="font-heading text-[28px] leading-tight font-bold tracking-tight">Trash</h1>
             </div>
             {trash.length === 0 ? (
-              <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Nothing in the trash.</p>
+              <p className="rounded-[22px] border border-dashed border-dash p-10 text-center text-[15px] text-muted-foreground">Nothing in the trash.</p>
             ) : (
-              <ul className="space-y-2">
+              <ul className="overflow-hidden rounded-[18px] border bg-card">
                 {trash.map((t) => (
-                  <li key={t.id} className="flex items-center gap-3 rounded-xl border bg-card p-3 pl-4">
+                  <li key={t.id} className="flex min-h-16 items-center gap-2 border-t border-border/70 py-2 pr-2 pl-4 first:border-t-0">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium">{t.title}</p>
-                      <p className="truncate text-sm text-muted-foreground">{fmtDateRange(t.startDate, t.endDate)}</p>
+                      <p className="truncate font-semibold">{t.title}</p>
+                      <p className="truncate text-sm text-muted-foreground">{fmtTripDates(t.startDate, t.endDate, today)}</p>
                     </div>
                     <Button
-                      variant="outline"
-                      size="sm"
+                      variant="secondary"
+                      className="h-11 px-4 font-semibold"
                       onClick={() => run(() => api(`/api/trips/${t.id}`, { method: "PATCH", body: { trashed: false } }), "Trip restored")}
                     >
                       <RotateCcw /> Restore
                     </Button>
-                    <Button variant="ghost" size="icon" aria-label={`Delete ${t.title} forever`} onClick={() => setConfirmDelete(t)}>
-                      <Trash2 className="text-destructive" />
+                    <Button variant="ghost" size="icon" className="size-11" aria-label={`Delete ${t.title} forever`} onClick={() => setConfirmDelete(t)}>
+                      <Trash2 className="size-[18px] text-destructive" />
                     </Button>
                   </li>
                 ))}
@@ -162,55 +252,53 @@ export function TripFeed({ user, initialTrips }: { user: Viewer; initialTrips: T
           </section>
         ) : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className="font-heading text-2xl font-semibold tracking-tight">Your trips</h1>
-              <div className="flex items-center gap-2">
-                <Button variant="outline" nativeButton={false} render={<Link href="/import" />}>
-                  <Download /> Import
-                </Button>
-                <Button onClick={() => setCreating(true)}>
-                  <Plus /> New trip
-                </Button>
-              </div>
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[15px] font-medium text-muted-foreground sm:text-[17px]">Hey {firstName || "there"}</span>
+              <h1 className="font-heading text-[34px] leading-[1.1] font-bold tracking-[-0.02em] sm:text-[52px] sm:leading-[1.05]">Where to next?</h1>
             </div>
 
             {trips.length === 0 ? (
-              <div className="rounded-2xl border border-dashed px-6 py-14 text-center">
-                <div className="mx-auto mb-4 grid size-12 place-items-center rounded-full bg-muted">
-                  <MapPin className="size-5 text-muted-foreground" />
+              <div className="mt-5 overflow-hidden rounded-[22px] border bg-card sm:mt-8 sm:max-w-md">
+                <div className="h-36">
+                  <TripCover seed="empty" title="beach" />
                 </div>
-                <h2 className="font-heading text-lg font-semibold">Where to next?</h2>
-                <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-                  Start a trip from scratch, or bring one in from an AI chat or Wanderlog.
-                </p>
-                <div className="mt-5 flex flex-wrap justify-center gap-2">
-                  <Button onClick={() => setCreating(true)}>
-                    <Plus /> New trip
-                  </Button>
-                  <Button variant="outline" nativeButton={false} render={<Link href="/import" />}>
-                    <Download /> Import a trip
-                  </Button>
+                <div className="p-5">
+                  <h2 className="font-heading text-xl font-bold tracking-tight">No trips yet</h2>
+                  <p className="mt-1 text-[15px] leading-snug text-muted-foreground">
+                    Start one from scratch, or bring one in from an AI chat or Wanderlog.
+                  </p>
+                  <div className="mt-4 flex flex-wrap gap-2.5">
+                    <Button onClick={() => setCreating(true)} className="h-12 px-5 text-base font-semibold">
+                      <Plus /> New trip
+                    </Button>
+                    <Button variant="secondary" nativeButton={false} render={<Link href="/import" />} className="h-12 px-5 text-base font-semibold">
+                      <Download /> Import a trip
+                    </Button>
+                  </div>
                 </div>
               </div>
             ) : (
-              <>
+              <div className="mt-4 space-y-8 sm:mt-7">
                 {upcoming.length ? (
                   <section className="space-y-3">
-                    {past.length ? <h2 className="text-sm font-medium text-muted-foreground">Upcoming and undated</h2> : null}
-                    <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{upcoming.map(card)}</ul>
+                    {past.length ? <h2 className="text-sm font-semibold text-muted-foreground">Coming up</h2> : null}
+                    <ul className={grid}>{upcoming.map(card)}</ul>
                   </section>
                 ) : null}
                 {past.length ? (
                   <section className="space-y-3">
-                    <h2 className="text-sm font-medium text-muted-foreground">Past trips</h2>
-                    <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{past.map(card)}</ul>
+                    <h2 className="text-sm font-semibold text-muted-foreground">Past trips</h2>
+                    <ul className={grid}>{past.map(card)}</ul>
                   </section>
                 ) : null}
-              </>
+              </div>
             )}
 
-            <div className="flex justify-center pt-2">
-              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={openTrash}>
+            <div className="mt-8 flex flex-wrap justify-center gap-1">
+              <Button variant="ghost" nativeButton={false} render={<Link href="/import" />} className="h-11 px-4 text-muted-foreground sm:hidden">
+                <Download /> Import a trip
+              </Button>
+              <Button variant="ghost" className="h-11 px-4 text-muted-foreground" onClick={openTrash}>
                 <Trash2 /> Trash
               </Button>
             </div>
@@ -287,7 +375,7 @@ function NewTripDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
-        <form onSubmit={submit} className="space-y-5">
+        <form onSubmit={submit} className="space-y-[18px]">
           <DialogHeader>
             <DialogTitle>New trip</DialogTitle>
             <DialogDescription>You can change all of this later.</DialogDescription>
@@ -298,14 +386,23 @@ function NewTripDialog({
               id="trip-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Japan in spring"
+              placeholder="e.g. Goa long weekend"
               maxLength={200}
               autoFocus
-              className="h-10"
             />
+            {title.trim() ? (
+              <div className="flex items-center gap-2.5 pt-1">
+                <div className="h-10 w-15 shrink-0 overflow-hidden rounded-[10px]">
+                  <TripCover seed={title.trim().toLowerCase()} title={title} />
+                </div>
+                <span className="text-[13px] leading-snug text-muted-foreground">
+                  {SCENE_NAME[sceneFor(title.trim().toLowerCase(), title)]} cover for now. A photo is picked from the name when one is found.
+                </span>
+              </div>
+            ) : null}
           </div>
           <div className="space-y-1.5">
-            <Label>Dates (optional)</Label>
+            <Label id="trip-dates-label">Dates (optional)</Label>
             <DateRangePicker
               start={start}
               end={end}
@@ -313,12 +410,15 @@ function NewTripDialog({
                 setStart(s);
                 setEnd(e2);
               }}
-              className="h-10 w-full"
+              className="h-12 w-full rounded-[14px] border-[1.5px] border-input bg-card px-3.5 text-base dark:bg-input/30"
             />
-            <p className="text-xs text-muted-foreground">With dates, the trip gets a section for each day. You can set them later.</p>
+            <p className="text-[13px] leading-snug text-muted-foreground">With dates, the trip gets a section for each day. You can set them later.</p>
           </div>
-          <DialogFooter>
-            <Button type="submit" disabled={busy || !title.trim()} className="h-10 w-full sm:w-auto">
+          <DialogFooter className="flex-row pt-1 [&>*:first-child]:flex-1 [&>*:last-child]:flex-[2] sm:[&>*]:flex-none">
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy || !title.trim()}>
               {busy ? "Creating…" : "Create trip"}
             </Button>
           </DialogFooter>

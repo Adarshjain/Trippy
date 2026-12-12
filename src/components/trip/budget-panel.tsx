@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Pencil, Plus, Trash2, Wallet } from "lucide-react";
+import { Banknote, Bed, Bus, Car, Fuel, GlassWater, Landmark, Pencil, Plane, Plus, ShoppingBag, ShoppingBasket, Ticket, Trash2, Utensils, Wallet, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { cn } from "cn";
 import { api } from "@/lib/client/http";
 import { CURRENCIES, fmtMoney, fmtShort } from "@/lib/format";
 import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABEL, type Expense, type ExpenseCategory } from "@/lib/trip/types";
@@ -21,11 +22,26 @@ interface Fx {
 
 const CATEGORY_ITEMS = EXPENSE_CATEGORIES.map((c) => ({ value: c, label: EXPENSE_CATEGORY_LABEL[c] }));
 
+const CATEGORY_ICON: Record<ExpenseCategory, LucideIcon> = {
+  flights: Plane,
+  lodging: Bed,
+  carRental: Car,
+  transit: Bus,
+  food: Utensils,
+  drinks: GlassWater,
+  sightseeing: Landmark,
+  activities: Ticket,
+  shopping: ShoppingBag,
+  fuel: Fuel,
+  groceries: ShoppingBasket,
+  other: Banknote,
+};
+
 function CurrencySelect({ value, onChange, id, disabled, extra = [] }: { value: string; onChange: (v: string) => void; id?: string; disabled?: boolean; extra?: string[] }) {
   const items = [...new Set([value, ...extra, ...CURRENCIES])];
   return (
     <Select value={value} onValueChange={(v) => v && onChange(String(v))} disabled={disabled}>
-      <SelectTrigger id={id} className="w-full data-[size=default]:h-10" aria-label="Currency">
+      <SelectTrigger id={id} className="w-full" aria-label="Currency">
         <SelectValue />
       </SelectTrigger>
       <SelectContent className="max-h-72">
@@ -101,78 +117,79 @@ export function BudgetPanel() {
 
   return (
     <div className="space-y-6 p-4 pb-28 lg:pb-10">
-      <section className="space-y-4 rounded-2xl border bg-card p-4">
+      <section aria-label="Budget summary" className="space-y-4 rounded-[22px] bg-primary p-5 text-primary-foreground">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-sm text-muted-foreground">Spent so far</p>
-            <p className="font-heading text-3xl font-semibold tabular-nums">{fmtMoney(total, trip.currency)}</p>
+            <p className="text-sm font-semibold">Spent so far</p>
+            <p className="font-heading text-4xl font-bold tracking-tight tabular-nums">{fmtMoney(total, trip.currency)}</p>
+            {budget !== null ? <p className="text-[15px]">of {fmtMoney(budget, trip.currency)} budget</p> : null}
           </div>
           {canEdit ? (
-            <div className="w-24">
+            <div className="w-28 text-foreground">
               <CurrencySelect value={trip.currency} onChange={(currency) => dispatch([{ t: "trip.update", patch: { currency } }])} />
             </div>
           ) : null}
         </div>
         {budget !== null ? (
-          <div className="space-y-1.5">
-            <Progress value={pct} aria-label="Share of budget spent" className={over ? "[&_[data-slot=progress-indicator]]:bg-destructive" : undefined} />
-            <p className="text-sm text-muted-foreground">
-              {over ? (
-                <span className="text-destructive">{fmtMoney(total - budget, trip.currency)} over</span>
-              ) : (
-                <>{fmtMoney(budget - total, trip.currency)} left</>
-              )}{" "}
-              of {fmtMoney(budget, trip.currency)}
+          <div className="space-y-2.5">
+            <Progress
+              value={pct}
+              aria-label="Share of budget spent"
+              className={cn("[&_[data-slot=progress-track]]:h-2.5 [&_[data-slot=progress-track]]:bg-primary-foreground/25", over ? "[&_[data-slot=progress-indicator]]:bg-coral" : "[&_[data-slot=progress-indicator]]:bg-sun")}
+            />
+            <p className="flex justify-between gap-3 text-sm font-semibold">
+              <span>{Math.round(pct)}% used</span>
+              {over ? <span>{fmtMoney(total - budget, trip.currency)} over</span> : <span>{fmtMoney(budget - total, trip.currency)} left</span>}
             </p>
           </div>
         ) : null}
         {canEdit ? (
           budgetDraft !== null ? (
             <form
-              className="flex items-end gap-2"
+              className="flex flex-wrap items-end gap-2 rounded-[18px] bg-card p-3 text-foreground"
               onSubmit={(e) => {
                 e.preventDefault();
                 saveBudget();
               }}
             >
-              <div className="flex-1 space-y-1">
+              <div className="min-w-0 flex-1 basis-40 space-y-1.5">
                 <Label htmlFor="budget-amount">Budget ({trip.currency})</Label>
-                <Input id="budget-amount" type="number" inputMode="decimal" min="0" step="any" value={budgetDraft} onChange={(e) => setBudgetDraft(e.target.value)} autoFocus className="h-10" />
+                <Input id="budget-amount" type="number" inputMode="decimal" min="0" step="any" value={budgetDraft} onChange={(e) => setBudgetDraft(e.target.value)} autoFocus />
               </div>
-              <Button type="submit" className="h-10">
+              <Button type="submit" className="h-12 px-6 text-base font-semibold">
                 Save
               </Button>
-              <Button type="button" variant="ghost" className="h-10" onClick={() => setBudgetDraft(null)}>
+              <Button type="button" variant="secondary" className="h-12 px-5 text-base font-semibold" onClick={() => setBudgetDraft(null)}>
                 Cancel
               </Button>
             </form>
           ) : (
-            <Button variant="outline" size="sm" onClick={() => setBudgetDraft(budget !== null ? String(budget) : "")}>
+            <Button variant="secondary" className="h-11 px-5 text-sm font-semibold" onClick={() => setBudgetDraft(budget !== null ? String(budget) : "")}>
               <Wallet /> {budget !== null ? "Change budget" : "Set a budget"}
             </Button>
           )
         ) : null}
         {unconverted ? (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-[13px] text-primary-foreground/85">
             {unconverted} {unconverted === 1 ? "expense isn't" : "expenses aren't"} in the total because no exchange rate to {trip.currency} is available right now.
           </p>
         ) : foreign && fx ? (
-          <p className="text-xs text-muted-foreground">Other currencies converted at European Central Bank rates from {fmtShort(fx.day)}.</p>
+          <p className="text-[13px] text-primary-foreground/85">Other currencies converted at European Central Bank rates from {fmtShort(fx.day)}.</p>
         ) : null}
       </section>
 
       {byCategory.length ? (
-        <section className="space-y-2">
-          <h2 className="text-sm font-medium text-muted-foreground">By category</h2>
-          <ul className="space-y-2">
+        <section className="space-y-3">
+          <h2 className="font-heading text-[22px] font-bold tracking-tight">By category</h2>
+          <ul className="space-y-3.5 rounded-[22px] border bg-card p-4">
             {byCategory.map(([cat, amount]) => (
-              <li key={cat} className="space-y-1">
-                <div className="flex justify-between gap-3 text-sm">
+              <li key={cat} className="space-y-1.5">
+                <div className="flex justify-between gap-3 text-[15px] font-semibold">
                   <span>{EXPENSE_CATEGORY_LABEL[cat]}</span>
                   <span className="tabular-nums">{fmtMoney(amount, trip.currency)}</span>
                 </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
-                  <div className="h-full rounded-full bg-foreground/70" style={{ width: `${total ? (amount / total) * 100 : 0}%` }} />
+                <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
+                  <div className="h-full rounded-full bg-primary" style={{ width: `${total ? (amount / total) * 100 : 0}%` }} />
                 </div>
               </li>
             ))}
@@ -180,46 +197,50 @@ export function BudgetPanel() {
         </section>
       ) : null}
 
-      <section className="space-y-2">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-sm font-medium text-muted-foreground">Expenses</h2>
+      <section className="space-y-3">
+        <div className="flex min-h-11 items-center justify-between gap-3">
+          <h2 className="font-heading text-[22px] font-bold tracking-tight">Expenses</h2>
           {canEdit ? (
-            <Button size="sm" onClick={() => setEditing("new")}>
+            <Button className="h-11 px-[18px] text-[15px] font-semibold" onClick={() => setEditing("new")}>
               <Plus /> Add expense
             </Button>
           ) : null}
         </div>
         {sorted.length === 0 ? (
-          <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">No expenses yet.</p>
+          <p className="rounded-[22px] border border-dashed border-dash p-6 text-center text-[15px] text-muted-foreground">No expenses yet.</p>
         ) : (
-          <ul className="divide-y rounded-xl border bg-card">
+          <ul className="overflow-hidden rounded-[22px] border bg-card">
             {sorted.map((e) => {
               const converted = convert(e);
+              const Icon = CATEGORY_ICON[e.category];
               return (
-                <li key={e.id} className="flex items-center gap-2 py-2 pr-1.5 pl-3.5">
+                <li key={e.id} className="flex min-h-16 items-center gap-3 border-t border-border/70 py-2 pr-2 pl-3.5 first:border-t-0">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-primary-soft text-primary-strong" aria-hidden>
+                    <Icon className="size-5" />
+                  </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{e.description || EXPENSE_CATEGORY_LABEL[e.category]}</p>
-                    <p className="truncate text-xs text-muted-foreground">
+                    <p className="truncate text-base font-semibold">{e.description || EXPENSE_CATEGORY_LABEL[e.category]}</p>
+                    <p className="truncate text-[13.5px] text-muted-foreground">
                       {[EXPENSE_CATEGORY_LABEL[e.category], e.date ? fmtShort(e.date) : null, memberName(e.paidBy) ? `paid by ${memberName(e.paidBy)}` : null]
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="text-sm font-medium tabular-nums">{fmtMoney(e.amount, e.currency)}</p>
+                    <p className="text-base font-bold tabular-nums">{fmtMoney(e.amount, e.currency)}</p>
                     {e.currency !== trip.currency && converted !== null ? (
-                      <p className="text-xs text-muted-foreground tabular-nums">≈ {fmtMoney(converted, trip.currency)}</p>
+                      <p className="text-[13px] text-muted-foreground tabular-nums">≈ {fmtMoney(converted, trip.currency)}</p>
                     ) : null}
                   </div>
                   {canEdit ? (
                     <>
-                      <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Edit ${e.description || "expense"}`} onClick={() => setEditing(e)}>
+                      <Button variant="ghost" size="icon-sm" className="size-11 text-muted-foreground" aria-label={`Edit ${e.description || "expense"}`} onClick={() => setEditing(e)}>
                         <Pencil />
                       </Button>
                       <Button
                         variant="ghost"
                         size="icon-sm"
-                        className="text-muted-foreground"
+                        className="size-11 text-muted-foreground"
                         aria-label={`Delete ${e.description || "expense"}`}
                         onClick={() => dispatch([{ t: "expense.delete", id: e.id }])}
                       >
@@ -270,10 +291,10 @@ function ExpenseDialog({ expense, onClose }: { expense: Expense | null; onClose:
             <DialogTitle>{expense ? "Edit expense" : "Add expense"}</DialogTitle>
             <DialogDescription>Amounts in other currencies are converted to {trip.currency} for the total.</DialogDescription>
           </DialogHeader>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-3 gap-4">
             <div className="col-span-2 space-y-1.5">
               <Label htmlFor="exp-amount">Amount</Label>
-              <Input id="exp-amount" type="number" inputMode="decimal" min="0" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus required className="h-10" />
+              <Input id="exp-amount" type="number" inputMode="decimal" min="0" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus required />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="exp-currency">Currency</Label>
@@ -281,12 +302,12 @@ function ExpenseDialog({ expense, onClose }: { expense: Expense | null; onClose:
             </div>
             <div className="col-span-3 space-y-1.5">
               <Label htmlFor="exp-desc">What was it for?</Label>
-              <Input id="exp-desc" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} placeholder="e.g. Dinner at Ichiran" className="h-10" />
+              <Input id="exp-desc" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} placeholder="e.g. Dinner at Ichiran" />
             </div>
             <div className="col-span-3 space-y-1.5 sm:col-span-2">
               <Label htmlFor="exp-category">Category</Label>
               <Select items={CATEGORY_ITEMS} value={category} onValueChange={(v) => v && setCategory(v as ExpenseCategory)}>
-                <SelectTrigger id="exp-category" className="w-full data-[size=default]:h-10">
+                <SelectTrigger id="exp-category" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent className="max-h-72">
@@ -300,13 +321,13 @@ function ExpenseDialog({ expense, onClose }: { expense: Expense | null; onClose:
             </div>
             <div className="col-span-3 space-y-1.5 sm:col-span-1">
               <Label htmlFor="exp-date">Date</Label>
-              <Input id="exp-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-10" />
+              <Input id="exp-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             </div>
             {members.length > 1 ? (
               <div className="col-span-3 space-y-1.5">
                 <Label htmlFor="exp-paid">Paid by</Label>
                 <Select items={memberItems} value={paidBy} onValueChange={(v) => v && setPaidBy(String(v))}>
-                  <SelectTrigger id="exp-paid" className="w-full data-[size=default]:h-10">
+                  <SelectTrigger id="exp-paid" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -321,10 +342,10 @@ function ExpenseDialog({ expense, onClose }: { expense: Expense | null; onClose:
             ) : null}
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" className="h-10" onClick={onClose}>
+            <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" className="h-10" disabled={!valid}>
+            <Button type="submit" disabled={!valid}>
               {expense ? "Save" : "Add expense"}
             </Button>
           </DialogFooter>

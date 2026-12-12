@@ -57,8 +57,8 @@ export function Attachments({ blockId, editable }: { blockId: string; editable: 
       {files.length ? (
         <ul className="space-y-1">
           {files.map((a) => (
-            <li key={a.id} className="flex items-center gap-2 rounded-lg border bg-background py-1 pr-1 pl-2.5 text-sm">
-              <FileText className="size-4 shrink-0 text-muted-foreground" />
+            <li key={a.id} className="flex items-center gap-2 min-h-11 rounded-[14px] border bg-card py-1 pr-1 pl-3 text-sm">
+              <FileText className="size-4 shrink-0 text-primary-strong" />
               <a
                 href={`/api/attachments/${a.id}`}
                 target="_blank"
@@ -69,7 +69,7 @@ export function Attachments({ blockId, editable }: { blockId: string; editable: 
               </a>
               <span className="shrink-0 text-xs text-muted-foreground">{fmtBytes(a.size)}</span>
               {editable ? (
-                <Button variant="ghost" size="icon-sm" aria-label={`Remove ${a.name}`} onClick={() => remove(a)}>
+                <Button variant="ghost" size="icon-sm" className="size-11" aria-label={`Remove ${a.name}`} onClick={() => remove(a)}>
                   <X />
                 </Button>
               ) : null}
@@ -90,7 +90,7 @@ export function Attachments({ blockId, editable }: { blockId: string; editable: 
               if (file) void upload(file);
             }}
           />
-          <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" disabled={busy} onClick={() => input.current?.click()}>
+          <Button variant="secondary" className="h-11 px-4 text-sm font-semibold" disabled={busy} onClick={() => input.current?.click()}>
             {busy ? <Loader2 className="animate-spin" /> : <Paperclip />} {busy ? "Uploading…" : "Attach a file"}
           </Button>
         </>

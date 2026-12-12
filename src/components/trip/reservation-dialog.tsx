@@ -99,11 +99,11 @@ export function ReservationDialog({
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <meta.icon className="size-4" /> {initial ? `Edit ${meta.label.toLowerCase()}` : `Add ${meta.label.toLowerCase()}`}
+              <meta.icon className="size-6 text-primary-strong" /> {initial ? `Edit ${meta.label.toLowerCase()}` : `Add ${meta.label.toLowerCase()}`}
             </DialogTitle>
             <DialogDescription>Fill in what you know. Everything is optional.</DialogDescription>
           </DialogHeader>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-4">
             {FIELDS[type].map((f) => {
               const id = `res-${f.key}`;
               const value = values[f.key];
@@ -122,7 +122,6 @@ export function ReservationDialog({
                       onChange={(e) => set(f.key, e.target.value)}
                       placeholder={f.kind === "text" ? f.placeholder : undefined}
                       maxLength={f.kind === "text" ? 200 : undefined}
-                      className="h-10"
                     />
                   )}
                 </div>
@@ -130,10 +129,10 @@ export function ReservationDialog({
             })}
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" className="h-10" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" className="h-10">
+            <Button type="submit">
               Save
             </Button>
           </DialogFooter>
@@ -185,7 +184,6 @@ function AirportPicker({ id, value, onChange }: { id: string; value: Airport | n
         aria-autocomplete="list"
         aria-activedescendant={showList ? `${listId}-${active}` : undefined}
         autoComplete="off"
-        className="h-10"
         placeholder="City or airport code"
         value={open ? query : value ? `${value.iata} · ${value.city || value.name}` : ""}
         onFocus={() => {
@@ -219,7 +217,7 @@ function AirportPicker({ id, value, onChange }: { id: string; value: Airport | n
           id={listId}
           role="listbox"
           onMouseDown={(e) => e.preventDefault()}
-          className="absolute inset-x-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg"
+          className="absolute inset-x-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-[14px] border bg-popover p-1 text-popover-foreground shadow-lg"
         >
           {results.map((a, i) => (
             <li
@@ -229,7 +227,7 @@ function AirportPicker({ id, value, onChange }: { id: string; value: Airport | n
               aria-selected={i === active}
               onClick={() => choose(a)}
               onMouseEnter={() => setActive(i)}
-              className={`flex cursor-default items-center gap-2 rounded-lg px-2 py-1.5 text-sm ${i === active ? "bg-accent text-accent-foreground" : ""}`}
+              className={`flex cursor-default items-center gap-2 min-h-11 rounded-[10px] px-2.5 py-1.5 text-sm ${i === active ? "bg-accent text-accent-foreground" : ""}`}
             >
               <Plane className="size-3.5 shrink-0 text-muted-foreground" />
               <span className="w-9 shrink-0 font-mono text-xs font-semibold">{a.iata}</span>

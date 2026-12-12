@@ -231,6 +231,8 @@ export interface AttachmentInfo {
 /** Everything the editor needs, as returned by GET /api/trips/:id. */
 export interface TripSnapshot extends TripDoc {
   version: number;
+  /** null = nothing chosen yet (a flat scene is drawn and a photo is looked up once). */
+  cover: TripCover | null;
   role: Role;
   members: Member[];
   places: Record<string, PlaceInfo>;
@@ -238,4 +240,20 @@ export interface TripSnapshot extends TripDoc {
   deleted: boolean;
 }
 
-export const SECTION_COLORS = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#14b8a6", "#3b82f6", "#8b5cf6", "#ec4899"];
+/** Day and list colours. All dark enough for white numbers on top. */
+export const SECTION_COLORS = ["#0a7c8c", "#c9452c", "#a16207", "#2a7d63", "#3b6fd4", "#7c5cd6", "#c2377a", "#44567a"];
+
+/** A cover photo from Unsplash. Shown hotlinked, with the photographer credited, as Unsplash asks. */
+export interface CoverPhoto {
+  kind: "photo";
+  id: string;
+  /** Unsplash "raw" image address; size parameters are added when it is shown. */
+  url: string;
+  /** Dominant colour, shown while the photo loads. */
+  color: string | null;
+  author: string;
+  authorUrl: string;
+  pageUrl: string;
+}
+/** "none" = the photo was removed on purpose; keep the drawn scene and don't look one up again. */
+export type TripCover = CoverPhoto | { kind: "none" };

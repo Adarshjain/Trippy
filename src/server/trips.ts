@@ -16,9 +16,11 @@ import {
   type Role,
   type Section,
   type TravelMode,
+  type TripCover,
   type TripSnapshot,
 } from "@/lib/trip/types";
 import type { CurrentUser } from "./auth";
+import { assignCover } from "./covers";
 import { getDb, schema, type DB } from "./db";
 import { getCachedPlaces } from "./places";
 
@@ -89,6 +91,7 @@ export async function loadSnapshot(tripId: string, role: Role): Promise<TripSnap
   return {
     version: trip.version,
     role,
+    cover: trip.cover ?? null,
     deleted: trip.deletedAt !== null,
     trip: {
       id: trip.id,
@@ -156,6 +159,9 @@ export interface TripCard {
   role: Role;
   placeCount: number;
   memberCount: number;
+  cover: TripCover | null;
+  /** The first few people on the trip, owner first, for the avatars on the card. */
+  people: { name: string; image: string | null }[];
 }
 
 export async function listTrips(userId: string, opts: { trashed: boolean }): Promise<TripCard[]> {
@@ -170,7 +176,7 @@ export async function listTrips(userId: string, opts: { trashed: boolean }): Pro
   const visible = rows.filter((r) => !opts.trashed || r.role === "owner");
   const ids = visible.map((r) => r.trip.id);
   if (!ids.length) return [];
-  const [placeCounts, memberCounts] = await Promise.all([
+  const [placeCounts, memberCounts, memberRows] = await Promise.all([
     db
       .select({ tripId: blocks.tripId, n: sql<number>`count(*)::int` })
       .from(blocks)
@@ -181,9 +187,21 @@ export async function listTrips(userId: string, opts: { trashed: boolean }): Pro
       .from(tripMembers)
       .where(inArray(tripMembers.tripId, ids))
       .groupBy(tripMembers.tripId),
+    db
+      .select({ tripId: tripMembers.tripId, role: tripMembers.role, name: users.name, image: users.image })
+      .from(tripMembers)
+      .innerJoin(users, eq(users.id, tripMembers.userId))
+      .where(inArray(tripMembers.tripId, ids))
+      .orderBy(tripMembers.createdAt),
   ]);
   const pc = new Map(placeCounts.map((r) => [r.tripId, r.n]));
   const mc = new Map(memberCounts.map((r) => [r.tripId, r.n]));
+  const people = new Map<string, TripCard["people"]>();
+  for (const m of memberRows.sort((a, b) => Number(b.role === "owner") - Number(a.role === "owner"))) {
+    const list = people.get(m.tripId) ?? [];
+    if (list.length < 4) list.push({ name: m.name, image: m.image });
+    people.set(m.tripId, list);
+  }
   return visible.map(({ trip, role }) => ({
     id: trip.id,
     title: trip.title,
@@ -194,6 +212,8 @@ export async function listTrips(userId: string, opts: { trashed: boolean }): Pro
     role: role as Role,
     placeCount: pc.get(trip.id) ?? 0,
     memberCount: mc.get(trip.id) ?? 1,
+    cover: trip.cover ?? null,
+    people: people.get(trip.id) ?? [],
   }));
 }
 
@@ -257,6 +277,8 @@ export async function createTrip(user: CurrentUser, input: NewTripInput): Promis
       await tx.insert(expenses).values(input.expenses.map((e) => ({ ...e, tripId, createdBy: user.id })));
     }
   });
+  // A photo for the card, looked up from the trip's name. Quick, and never in the way of creating the trip.
+  await assignCover(tripId, input.title);
   return tripId;
 }
 

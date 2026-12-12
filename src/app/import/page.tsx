@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Import a trip" };
 
 export default function ImportPage({ searchParams }: PageProps<"/import">) {
   return (
-    <Suspense fallback={<Skeleton className="mx-auto mt-10 h-72 w-full max-w-2xl rounded-xl" />}>
+    <Suspense fallback={<Skeleton className="mx-auto mt-10 h-72 w-full max-w-2xl rounded-[22px]" />}>
       <Import searchParams={searchParams} />
     </Suspense>
   );
