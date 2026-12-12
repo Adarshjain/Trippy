@@ -4,7 +4,8 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { api } from "@/lib/client/http";
 import { blocksOf, sortedSections } from "@/lib/trip/ops";
 import type { Point } from "@/lib/geo";
-import type { Block, LodgingData, PlaceData, PlaceInfo, Section, TravelMode } from "@/lib/trip/types";
+import { travelRuns } from "@/lib/trip/travel";
+import { isTravelMode, type Block, type LodgingData, type PlaceData, type PlaceInfo, type Section, type TravelMode } from "@/lib/trip/types";
 import { useTrip, type TripState } from "./store";
 
 export interface Located {
@@ -32,6 +33,8 @@ export interface Marker {
   name: string;
   lat: number;
   lng: number;
+  /** Set when this stop is reached another way than the rest of its day. */
+  arriveBy: TravelMode | null;
 }
 
 export interface SectionView {
@@ -74,6 +77,7 @@ export function useMarkers(views: SectionView[]): Marker[] {
           name: loc.name,
           lat: loc.lat,
           lng: loc.lng,
+          arriveBy: isTravelMode(b.data.arriveBy) ? b.data.arriveBy : null,
         });
       }
     }
@@ -131,6 +135,8 @@ export interface SectionRoute {
   legTo: Record<string, Leg>;
   /** Google Maps directions for that same leg, by block id. */
   linkTo: Record<string, string>;
+  /** How that leg is travelled, by block id: the stop's own choice, or the day's. */
+  modeTo: Record<string, TravelMode>;
   /** The first stop of the day, which the leg from the starting stay arrives at. */
   firstStopId: string | null;
   legs: Leg[];
@@ -182,20 +188,22 @@ export function useSectionRoutes(views: SectionView[], markers: Marker[], stays:
       const { start, end } = staysForDay(stays, v.section.date);
       const points: Point[] = [...(start ? [start] : []), ...stops, ...(end ? [end] : [])].map((p) => ({ lat: p.lat, lng: p.lng }));
       if (points.length < 2) return [];
-      const key = `${v.section.travelMode}|${points.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join(";")}`;
-      return [{ section: v.section, stops, start, end, points, key }];
+      // Leg i arrives at point i + 1. A stop can say how it is reached; the ride back to the stay follows the day.
+      const offset = start ? 1 : 0;
+      const modes = points.slice(1).map((_, i) => stops[i + 1 - offset]?.arriveBy ?? v.section.travelMode);
+      return [{ section: v.section, stops, start, end, points, modes, runs: travelRuns(points, modes) }];
     });
   }, [views, markers, stays]);
 
   useEffect(() => {
-    const missing = wanted.filter((w) => !routeCache.has(w.key) && !pending.current.has(w.key));
+    const missing = [...new Map(wanted.flatMap((w) => w.runs).map((r) => [r.key, r])).values()].filter((r) => !routeCache.has(r.key) && !pending.current.has(r.key));
     if (!missing.length) return;
     // Wait for edits to settle (dragging, typing) before asking for routes.
     const timer = setTimeout(() => {
       for (const w of missing) {
         pending.current.add(w.key);
         api<{ legs: Leg[] | null }>(`/api/trips/${tripId}/route${shareToken ? `?share=${encodeURIComponent(shareToken)}` : ""}`, {
-          body: { points: w.points, mode: w.section.travelMode },
+          body: { points: w.points, mode: w.mode },
         })
           .then((r) => routeCache.set(w.key, r.legs))
           .catch(() => routeCache.set(w.key, null))
@@ -210,22 +218,26 @@ export function useSectionRoutes(views: SectionView[], markers: Marker[], stays:
 
   const result: Record<string, SectionRoute> = {};
   for (const w of wanted) {
-    const legs = routeCache.get(w.key);
-    if (!legs || legs.length !== w.points.length - 1) continue;
+    const parts = w.runs.map((r) => routeCache.get(r.key));
+    if (parts.some((p, i) => !p || p.length !== w.runs[i].points.length - 1)) continue;
+    const legs = parts.flatMap((p) => p ?? []);
     const mode = w.section.travelMode;
     const offset = w.start ? 1 : 0;
     const legTo: Record<string, Leg> = {};
     const linkTo: Record<string, string> = {};
+    const modeTo: Record<string, TravelMode> = {};
     w.stops.forEach((stop, i) => {
       const at = i + offset;
       if (at === 0) return;
       legTo[stop.blockId] = legs[at - 1];
-      const link = directionsUrl([w.points[at - 1], w.points[at]], mode);
+      modeTo[stop.blockId] = w.modes[at - 1];
+      const link = directionsUrl([w.points[at - 1], w.points[at]], w.modes[at - 1]);
       if (link) linkTo[stop.blockId] = link;
     });
     result[w.section.id] = {
       legTo,
       linkTo,
+      modeTo,
       firstStopId: w.stops[0]?.blockId ?? null,
       legs,
       points: w.points,

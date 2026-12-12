@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { handler, readJson, requireUser } from "@/server/api";
-import { assignCover, coversEnabled, coverState, findCover, saveCover } from "@/server/covers";
+import { assignCover, coverState, findCover, saveCover } from "@/server/covers";
 import { bumpVersion, HttpError, requireRole } from "@/server/trips";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -10,7 +10,7 @@ const body = z.object({ action: z.enum(["auto", "next", "remove"]) });
 
 /**
  * Cover photo for a trip. Editors only.
- * - auto: look one up for a trip that has never had one (older trips, or ones made while lookups were off).
+ * - auto: look one up for a trip that has never had one (older trips, or ones whose lookup failed).
  * - next: swap to the next photo found for the trip's name.
  * - remove: go back to the drawn scene, and stop looking.
  */
@@ -34,7 +34,6 @@ export const POST = handler(async (request: Request, ctx: Ctx) => {
     return NextResponse.json({ cover: { kind: "none" } });
   }
 
-  if (!coversEnabled()) throw new HttpError(400, "Cover photos aren't set up yet");
   const current = state.cover?.kind === "photo" ? state.cover.id : null;
   let cover;
   try {

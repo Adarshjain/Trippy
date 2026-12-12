@@ -17,6 +17,7 @@ import {
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import {
   ArrowDown,
+  ArrowRightLeft,
   ArrowUp,
   CalendarMinus,
   CalendarPlus,
@@ -36,8 +37,10 @@ import {
   Pencil,
   Plus,
   Route,
+  SquareCheck,
   StickyNote,
   Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -64,7 +67,7 @@ import { fmtDayHead } from "@/lib/format";
 import { formatDistance, formatDuration } from "@/lib/geo";
 import { blocksOf, byPosition, deleteDayOps, insertDayOps, positionAt, positionAtEnd, setDatesOps, type Op } from "@/lib/trip/ops";
 import { RESERVATION_TYPES, SECTION_COLORS, TRAVEL_MODES, type Block, type BlockType, type ReservationType, type Section, type TravelMode } from "@/lib/trip/types";
-import { BlockCard, DayBookings, LegChip, sectionLabel } from "./blocks";
+import { BlockCard, DayBookings, LegChip, sectionLabel, SelectionContext } from "./blocks";
 import { directionsUrl, locate, useRoutes, type Marker, type SectionView } from "./derived";
 import { PlaceSearch, type PickedPlace } from "./place-search";
 import { ReservationDialog } from "./reservation-dialog";
@@ -100,6 +103,30 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
       } catch {}
       return !c;
     });
+  /** Items ticked for a bulk action. null when not picking. */
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
+  const picking = canEdit ? picked : null;
+  const selection = useMemo(
+    () =>
+      picking
+        ? {
+            ids: picking,
+            toggle: (id: string) =>
+              setPicked((p) => {
+                const next = new Set(p ?? []);
+                if (!next.delete(id)) next.add(id);
+                return next;
+              }),
+          }
+        : null,
+    [picking],
+  );
+  useEffect(() => {
+    if (!picking) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPicked(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [picking]);
   /** While dragging: block ids per section, so an item can visibly move between sections before it is dropped. */
   const [dragOrder, setDragOrder] = useState<Record<string, string[]> | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -246,6 +273,34 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
   const lastMarker = markers[markers.length - 1];
   const startDate = useTrip((s) => s.trip.startDate);
 
+  const undoAction = { label: "Undo", onClick: () => store.getState().undo() };
+  const items = (n: number) => `${n} ${n === 1 ? "item" : "items"}`;
+  /** The ticked items that still exist, in the order they appear on the plan. */
+  const pickedBlocks = () => views.flatMap((v) => v.blocks).filter((b) => picking?.has(b.id));
+  const moveAllTo = (target: Section) => {
+    const moving = pickedBlocks().filter((b) => b.sectionId !== target.id);
+    setPicked(null);
+    if (!moving.length) return;
+    const tail: { position: string }[] = [...blocksOf(store.getState().blocks, target.id)];
+    dispatch(
+      moving.map((b): Op => {
+        const position = positionAtEnd(tail);
+        tail.push({ position });
+        return { t: "block.update", id: b.id, patch: { sectionId: target.id, position } };
+      }),
+    );
+    toast.success(`${items(moving.length)} moved to ${sectionLabel(target)}`, { action: undoAction });
+  };
+  const removeAll = () => {
+    const gone = pickedBlocks();
+    setPicked(null);
+    if (!gone.length) return;
+    dispatch(gone.map((b): Op => ({ t: "block.delete", id: b.id })));
+    toast(`${items(gone.length)} removed`, { action: undoAction });
+  };
+  const everyId = useMemo(() => views.flatMap((v) => v.blocks.map((b) => b.id)), [views]);
+  const pickedCount = picking ? everyId.filter((id) => picking.has(id)).length : 0;
+
   const render = (v: SectionView, i: number, group: SectionView[]) => {
     const ids = dragOrder?.[v.section.id];
     const blocks = ids ? ids.flatMap((id) => blockById.get(id) ?? []) : v.blocks;
@@ -258,6 +313,7 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
         collapsed={Boolean(collapsed[v.section.id])}
         onToggle={() => setCollapsed((c) => ({ ...c, [v.section.id]: !c[v.section.id] }))}
         dayCount={days.length}
+        onSelectAll={canEdit && blocks.length ? () => setPicked((p) => new Set([...(p ?? []), ...blocks.map((b) => b.id)])) : undefined}
         prev={v.section.kind === "list" ? group[i - 1]?.section : undefined}
         next={v.section.kind === "list" ? group[i + 1]?.section : undefined}
       />
@@ -267,6 +323,7 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
   const active = activeId ? blockById.get(activeId) : null;
 
   return (
+    <SelectionContext.Provider value={selection}>
     <DndContext
       // A fixed id keeps the accessibility ids identical on the server and in the browser.
       id="plan-dnd"
@@ -298,6 +355,16 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
             >
               <LayoutList className="size-4" /> Compact
             </Button>
+            {canEdit && everyId.length ? (
+              <Button
+                variant="secondary"
+                aria-pressed={Boolean(picking)}
+                className={cn("h-10 shrink-0 gap-1.5 px-3.5 text-sm font-semibold", picking && "bg-primary-soft text-primary-strong hover:bg-primary-soft")}
+                onClick={() => setPicked((p) => (p ? null : new Set()))}
+              >
+                <SquareCheck className="size-4" /> Select
+              </Button>
+            ) : null}
           </div>
           {canEdit ? (
             <div
@@ -354,6 +421,45 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
             <ListPlus className="size-[18px]" /> {lists.length ? "Add a list" : "Add a list for places without a day"}
           </Button>
         ) : null}
+        {picking ? (
+          // Sticks above the phone's Plan / Map / Budget switcher while the plan scrolls.
+          <div className="pointer-events-none sticky bottom-[4.75rem] z-30 flex justify-center lg:bottom-4">
+            <div
+              role="toolbar"
+              aria-label="Selected items"
+              className="pointer-events-auto flex max-w-full items-center gap-0.5 rounded-full bg-foreground p-1.5 text-background shadow-[0_8px_28px_rgb(27_39_56/0.35)]"
+            >
+              <button type="button" aria-label="Stop selecting" onClick={() => setPicked(null)} className={cn(barButton, "w-9 px-0")}>
+                <X className="size-[18px]" />
+              </button>
+              <span className="min-w-0 truncate pr-1.5 pl-0.5 text-sm font-semibold tabular-nums" aria-live="polite">
+                {pickedCount} selected
+              </span>
+              <button type="button" className={barButton} onClick={() => setPicked(pickedCount === everyId.length ? new Set() : new Set(everyId))}>
+                {pickedCount === everyId.length ? "None" : "All"}
+              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<button type="button" disabled={!pickedCount} className={barButton} />}>
+                  <ArrowRightLeft className="size-4" /> Move
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="end" className="max-h-72 w-60 overflow-y-auto">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>Move to</DropdownMenuLabel>
+                    {[...days, ...lists].map((v) => (
+                      <DropdownMenuItem key={v.section.id} onClick={() => moveAllTo(v.section)}>
+                        <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: v.section.color }} />
+                        <span className="truncate">{sectionLabel(v.section)}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <button type="button" disabled={!pickedCount} className={barButton} onClick={removeAll}>
+                <Trash2 className="size-4" /> Delete
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
       <DragOverlay dropAnimation={null}>
         {active ? <DragPreview block={active} /> : null}
@@ -371,8 +477,12 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
         />
       ) : null}
     </DndContext>
+    </SelectionContext.Provider>
   );
 }
+
+const barButton =
+  "flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-semibold outline-none transition-colors hover:bg-background/15 focus-visible:ring-3 focus-visible:ring-background/60 disabled:opacity-40 justify-center";
 
 /** The whole trip at a glance: every day and list with what is on it. Tap one to jump there. */
 function Outline({ open, onOpenChange, views, onJump }: { open: boolean; onOpenChange: (o: boolean) => void; views: SectionView[]; onJump: (sectionId: string) => void }) {
@@ -436,6 +546,7 @@ function SectionCard({
   collapsed,
   onToggle,
   dayCount,
+  onSelectAll,
   prev,
   next,
 }: {
@@ -446,6 +557,8 @@ function SectionCard({
   onToggle: () => void;
   /** How many days the trip has; its only day can't be deleted. */
   dayCount: number;
+  /** Starts picking items for a bulk action, with everything here ticked. Absent when there is nothing to pick. */
+  onSelectAll?: () => void;
   prev?: Section;
   next?: Section;
 }) {
@@ -660,6 +773,16 @@ function SectionCard({
                   }}
                 >
                   <StickyNote /> Add notes
+                </DropdownMenuItem>
+              ) : null}
+              {onSelectAll ? (
+                <DropdownMenuItem
+                  onClick={() => {
+                    if (collapsed) onToggle();
+                    onSelectAll();
+                  }}
+                >
+                  <SquareCheck /> Select everything here
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuSub>

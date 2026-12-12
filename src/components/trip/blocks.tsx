@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState } from "react";
+import { createContext, memo, useContext, useState } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
@@ -33,7 +33,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -47,7 +51,7 @@ import { fmtDay, fmtMoney, fmtTimeRange } from "@/lib/format";
 import { formatDistance, formatDuration } from "@/lib/geo";
 import { hoursWarning, weekdayOf } from "@/lib/trip/hours";
 import { blocksOf, positionAtEnd, sortedSections } from "@/lib/trip/ops";
-import type { Block, ChecklistData, ChecklistItem, HeadingData, NoteData, PlaceData, ReservationType, RichDoc, Section, TravelMode } from "@/lib/trip/types";
+import { TRAVEL_MODES, type Block, type ChecklistData, type ChecklistItem, type HeadingData, type NoteData, type PlaceData, type ReservationType, type RichDoc, type Section, type TravelMode } from "@/lib/trip/types";
 import { Attachments } from "./attachments";
 import { canEditBlock, locate, useRoutes, type Leg } from "./derived";
 import { CostDialog } from "./money";
@@ -60,13 +64,63 @@ export const sectionLabel = (s: Section) => (s.kind === "day" && s.date ? `${fmt
 
 const MODE_ICON: Record<TravelMode, typeof Car> = { drive: Car, walk: Footprints, bicycle: Bike, transit: TrainFront };
 
-/** The trip between two stops: how long, how far, and a link to the turn-by-turn directions. */
-export function LegChip({ leg, mode, href, label }: { leg: Leg; mode: TravelMode; href?: string | null; label?: string }) {
+/** While items are being picked for a bulk action: which ones are ticked. null when not picking. */
+export const SelectionContext = createContext<{ ids: ReadonlySet<string>; toggle: (id: string) => void } | null>(null);
+
+/**
+ * The trip between two stops: how long, how far, and a link to the turn-by-turn directions.
+ * With `onMode`, the icon opens a menu to say how this one hop is travelled.
+ */
+export function LegChip({
+  leg,
+  mode,
+  href,
+  label,
+  onMode,
+}: {
+  leg: Leg;
+  mode: TravelMode;
+  href?: string | null;
+  label?: string;
+  onMode?: (mode: TravelMode) => void;
+}) {
   const Icon = MODE_ICON[mode];
   return (
     <div className="flex h-[26px] items-center gap-2 pl-[27px] text-[12.5px] text-muted-foreground" aria-label={label ?? "Travel from the previous stop"}>
       <span className="h-[22px] border-l-2 border-dotted border-l-(--dotted)" />
-      <Icon className="size-3.5" />
+      {onMode ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <button
+                type="button"
+                aria-label={`${TRAVEL_MODES.find((m) => m.value === mode)?.label ?? "Travel"} for this hop. Change`}
+                className="relative -mx-1 flex h-6 shrink-0 items-center gap-0.5 rounded-full bg-secondary px-1.5 text-foreground outline-none before:absolute before:-inset-x-1 before:-inset-y-2.5 hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-ring/50"
+              />
+            }
+          >
+            <Icon className="size-3.5" />
+            <ChevronDown className="size-3 text-muted-foreground" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-48">
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>This hop</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={mode} onValueChange={(v) => onMode(v as TravelMode)}>
+                {TRAVEL_MODES.map((m) => {
+                  const ModeIcon = MODE_ICON[m.value];
+                  return (
+                    <DropdownMenuRadioItem key={m.value} value={m.value}>
+                      <ModeIcon /> {m.label}
+                    </DropdownMenuRadioItem>
+                  );
+                })}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <Icon className="size-3.5" />
+      )}
       <span className="min-w-0 truncate">
         {label ? `${label} · ` : ""}
         {formatDuration(leg.durationSeconds)} · {formatDistance(leg.distanceMeters)}
@@ -121,10 +175,12 @@ export const BlockCard = memo(function BlockCard({ block, section, number }: Car
   const cost = costOf(block);
   const visited = block.data.visited === true;
   const isPlace = block.type === "place";
+  const selection = useContext(SelectionContext);
+  const ticked = selection?.ids.has(block.id) ?? false;
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: block.id,
     data: { sectionId: section.id },
-    disabled: !canEditTrip,
+    disabled: !canEditTrip || Boolean(selection),
   });
 
   const moveTo = (target: Section) => {
@@ -197,7 +253,27 @@ export const BlockCard = memo(function BlockCard({ block, section, number }: Car
   ) : null;
 
   // Beside a place the two controls stack, so the name keeps its width next to the photo.
-  const controls = handle || menu ? <div className={cn("flex shrink-0", isPlace ? "flex-col items-center" : "items-start")}>{handle}{menu}</div> : null;
+  const controls = selection ? (
+    <span
+      role="checkbox"
+      aria-checked={ticked}
+      aria-label="Select this item"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === " " || e.key === "Enter") {
+          e.preventDefault();
+          selection.toggle(block.id);
+        }
+      }}
+      className="mx-1.5 grid size-10 shrink-0 place-items-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      <span className={cn("grid size-6 place-items-center rounded-full border-2", ticked ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/50 bg-card")}>
+        {ticked ? <Check className="size-4" strokeWidth={3} /> : null}
+      </span>
+    </span>
+  ) : handle || menu ? (
+    <div className={cn("flex shrink-0", isPlace ? "flex-col items-center" : "items-start")}>{handle}{menu}</div>
+  ) : null;
   const shared = { block, section, editable, patch, controls };
   const suggested = block.data.suggested === true;
 
@@ -205,18 +281,29 @@ export const BlockCard = memo(function BlockCard({ block, section, number }: Car
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={cn("scroll-mt-20", !leg && "border-t border-border/70 first:border-t-0", isDragging && "opacity-40")}
+      className={cn("scroll-mt-20", !leg && "border-t border-border/70 first:border-t-0", isDragging && "opacity-40", selection && "cursor-pointer")}
       data-block={block.id}
+      // While picking, a tap anywhere on the row ticks it instead of opening or editing it.
+      onClickCapture={
+        selection
+          ? (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              selection.toggle(block.id);
+            }
+          : undefined
+      }
     >
       {leg ? (
         <LegChip
           leg={leg}
-          mode={section.travelMode}
+          mode={route?.modeTo[block.id] ?? section.travelMode}
           href={route?.linkTo[block.id]}
           label={route?.start && route.firstStopId === block.id ? `From ${route.start.name}` : undefined}
+          onMode={canEditTrip && !selection ? (m) => patch({ arriveBy: m === section.travelMode ? null : m }) : undefined}
         />
       ) : null}
-      <div className={cn("text-card-foreground transition-colors", selected ? "bg-primary-soft/45" : suggested && "bg-sun-soft/45")}>
+      <div className={cn("text-card-foreground transition-colors", ticked ? "bg-primary-soft/60" : selected ? "bg-primary-soft/45" : suggested && "bg-sun-soft/45")}>
         {isPlace ? (
           <PlaceBlock {...shared} number={number ?? 0} selected={selected} noteOpen={noteOpen} />
         ) : block.type === "note" ? (

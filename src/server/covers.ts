@@ -1,16 +1,15 @@
 import "server-only";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { parseWikimediaPhotos, wikimediaFileNames } from "@/lib/covers-wikimedia";
 import type { CoverPhoto, TripCover } from "@/lib/trip/types";
 import { getDb, schema } from "./db";
 
 /**
- * Trip cover photos come from Unsplash (free, with the photographer credited next to the photo).
- * Without UNSPLASH_ACCESS_KEY nothing is looked up and trips keep their drawn scene.
+ * Trip cover photos come from Unsplash when UNSPLASH_ACCESS_KEY is set, and otherwise (or when Unsplash
+ * finds nothing) from Wikimedia Commons, which needs no key. Either way the author is credited next to the photo.
  */
 const { trips } = schema;
-
-export const coversEnabled = () => Boolean(process.env.UNSPLASH_ACCESS_KEY);
 
 /** Words in a trip title that say nothing about where it is. */
 const FILLER = new Set(
@@ -81,21 +80,67 @@ async function reportUse(downloadLocation: string) {
   await fetch(downloadLocation, { headers: headers(), cache: "no-store", signal: AbortSignal.timeout(3000) }).catch(() => {});
 }
 
-/**
- * Finds a photo for a trip title. `after` is the photo currently shown: the next result is returned,
- * so asking again walks through the results. null when there is no key, no place in the title, or no match.
- */
-export async function findCover(title: string, after?: string | null): Promise<CoverPhoto | null> {
-  if (!coversEnabled()) return null;
-  const query = coverQuery(title);
-  if (!query) return null;
-  const found = await search(query);
+const WIKI_API = "https://en.wikipedia.org/w/api.php";
+
+async function wikiGet(params: Record<string, string>): Promise<unknown> {
+  const url = new URL(WIKI_API);
+  for (const [k, v] of Object.entries({ action: "query", format: "json", formatversion: "2", ...params })) url.searchParams.set(k, v);
+  const res = await fetch(url, {
+    headers: { "User-Agent": "Trippy/1.0 (trip planner cover photos)" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!res.ok) throw new Error(`Wikimedia request failed: ${res.status}`);
+  return res.json();
+}
+
+/** Lead photos of the Wikipedia articles that match the query, best match first. */
+async function searchWikimedia(query: string): Promise<CoverPhoto[]> {
+  const names = wikimediaFileNames(
+    await wikiGet({ generator: "search", gsrsearch: query, gsrlimit: "6", prop: "pageimages", piprop: "name", pilicense: "free" }),
+  );
+  if (!names.length) return [];
+  const info = await wikiGet({
+    titles: names.map((n) => `File:${n.replaceAll("_", " ")}`).join("|"),
+    prop: "imageinfo",
+    iiprop: "url|extmetadata|size|mime",
+    iiurlwidth: "1600",
+    iiextmetadatafilter: "Artist|LicenseShortName",
+  });
+  return parseWikimediaPhotos(names, info);
+}
+
+/** The photo after `after` in `found` (wrapping round). null when that would be the photo already shown. */
+function nextAfter<T extends { id: string }>(found: T[], after?: string | null): T | null {
   if (!found.length) return null;
   const at = after ? found.findIndex((p) => p.id === after) : -1;
-  const { downloadLocation, ...pick } = found[(at + 1) % found.length];
-  if (pick.id === after) return null;
-  await reportUse(downloadLocation);
-  return pick;
+  const pick = found[(at + 1) % found.length];
+  return pick.id === after ? null : pick;
+}
+
+/**
+ * Finds a photo for a trip title. `after` is the photo currently shown: the next result is returned,
+ * so asking again walks through the results of the source it came from. Unsplash is tried first when
+ * there is a key, then Wikimedia. null when the title names no place or nothing matches.
+ */
+export async function findCover(title: string, after?: string | null): Promise<CoverPhoto | null> {
+  const query = coverQuery(title);
+  if (!query) return null;
+  if (!after?.startsWith("wm:") && process.env.UNSPLASH_ACCESS_KEY) {
+    try {
+      const found = await search(query);
+      if (found.length) {
+        const pick = nextAfter(found, after);
+        if (!pick) return null;
+        const { downloadLocation, ...photo } = pick;
+        await reportUse(downloadLocation);
+        return photo;
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }
+  return nextAfter(await searchWikimedia(query), after);
 }
 
 export async function coverState(tripId: string) {
@@ -110,7 +155,6 @@ export async function saveCover(tripId: string, cover: TripCover | null) {
 
 /** Looks a photo up for a trip that has none yet. Never throws: a trip without a photo is fine. */
 export async function assignCover(tripId: string, title: string): Promise<TripCover | null> {
-  if (!coversEnabled()) return null;
   try {
     const cover: TripCover = (await findCover(title)) ?? { kind: "none" };
     await saveCover(tripId, cover);

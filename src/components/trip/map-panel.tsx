@@ -2,14 +2,19 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { AdvancedMarker, APIProvider, ColorScheme, Map as GoogleMap, Polyline, useMap } from "@vis.gl/react-google-maps";
-import { BedDouble, Layers, Loader2, LocateFixed } from "lucide-react";
+import { BedDouble, Layers, Loader2, LocateFixed, MapPin, Plus, Star, X } from "lucide-react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { decodePolyline, type Point } from "@/lib/geo";
+import { blocksOf, positionAtEnd, sortedSections } from "@/lib/trip/ops";
+import type { PlaceInfo, Section } from "@/lib/trip/types";
+import { sectionLabel } from "./blocks";
 import { useRoutes, type Marker, type Stay } from "./derived";
-import { useTrip } from "./store";
+import { PlaceSearch } from "./place-search";
+import { newId, useTrip, useTripStore } from "./store";
 
 export interface MapConfig {
   browserKey: string | null;
@@ -78,6 +83,11 @@ function GoogleView({ markers, stays, lines, mapId, visible }: { markers: Marker
   const select = useTrip((s) => s.select);
   const [satellite, setSatellite] = useState(false);
   const [me, setMe] = useState<Point | null>(null);
+  /** A place looked up from the map's search box, not on the plan (yet). */
+  const [found, setFound] = useState<PlaceInfo | null>(null);
+  const canSearch = useTrip((s) => !s.shareToken);
+  // Place details take the same corner, so the search result steps aside while a stop is open.
+  const result = selectedId ? null : found;
   const first = markers[0] ?? stays[0];
   return (
     <div className="relative size-full">
@@ -120,10 +130,134 @@ function GoogleView({ markers, stays, lines, mapId, visible }: { markers: Marker
             <span className="block size-4 rounded-full bg-[#1a73e8] shadow-[0_0_0_6px_rgb(26_115_232/0.25)] ring-2 ring-white" />
           </AdvancedMarker>
         ) : null}
+        {result && result.lat !== null && result.lng !== null ? (
+          <AdvancedMarker position={{ lat: result.lat, lng: result.lng }} title={result.name} zIndex={950}>
+            <span className="grid size-9 place-items-center rounded-full bg-coral-strong text-white shadow-md ring-2 ring-white">
+              <MapPin className="size-5" />
+            </span>
+          </AdvancedMarker>
+        ) : null}
+        {canSearch ? (
+          <MapSearch
+            onFound={(p) => {
+              select(null);
+              setFound(p);
+            }}
+          />
+        ) : null}
+        {result ? <FoundCard place={result} onClose={() => setFound(null)} /> : null}
         <Camera markers={markers} stays={stays} visible={visible} />
         <MapTools satellite={satellite} onSatellite={() => setSatellite((v) => !v)} onLocated={setMe} />
       </GoogleMap>
     </div>
+  );
+}
+
+/** Look a place up without adding it: the map moves there and offers to put it on a day or a list. */
+function MapSearch({ onFound }: { onFound: (place: PlaceInfo) => void }) {
+  const map = useMap();
+  const [center, setCenter] = useState<Point | null>(null);
+  useEffect(() => {
+    if (!map) return;
+    const listener = map.addListener("idle", () => {
+      const c = map.getCenter();
+      if (c) setCenter({ lat: c.lat(), lng: c.lng() });
+    });
+    return () => listener.remove();
+  }, [map]);
+  return (
+    <PlaceSearch
+      search
+      placeholder="Search the map"
+      bias={center}
+      className="absolute top-3 right-[68px] left-3 max-w-sm rounded-full bg-card shadow-[0_2px_10px_rgb(27_39_56/0.18)]"
+      onPick={(picked) => {
+        if (!("place" in picked)) return;
+        const { lat, lng } = picked.place;
+        if (lat === null || lng === null) {
+          toast.error("That place has no spot on the map.");
+          return;
+        }
+        onFound(picked.place);
+        map?.panTo({ lat, lng });
+        if ((map?.getZoom() ?? 0) < 14) map?.setZoom(15);
+      }}
+    />
+  );
+}
+
+/** What the search found, with a way to put it on the plan. */
+function FoundCard({ place, onClose }: { place: PlaceInfo; onClose: () => void }) {
+  const store = useTripStore();
+  const dispatch = useTrip((s) => s.dispatch);
+  const mergePlaces = useTrip((s) => s.mergePlaces);
+  const canContribute = useTrip((s) => s.canContribute);
+  const suggesting = useTrip((s) => s.role === "suggest");
+  const sections = useTrip((s) => s.sections);
+  const ordered = useMemo(() => {
+    const all = sortedSections(sections);
+    return [...all.filter((s) => s.kind === "day"), ...all.filter((s) => s.kind === "list")];
+  }, [sections]);
+  const rating = place.details?.rating;
+
+  const addTo = (section: Section) => {
+    const s = store.getState();
+    mergePlaces({ [place.id]: place });
+    dispatch([
+      {
+        t: "block.create",
+        block: {
+          id: newId(),
+          sectionId: section.id,
+          type: "place",
+          position: positionAtEnd(blocksOf(s.blocks, section.id)),
+          data: suggesting ? { placeId: place.id, suggested: true } : { placeId: place.id },
+          createdBy: s.userId,
+        },
+      },
+    ]);
+    toast.success(`${suggesting ? "Suggested for" : "Added to"} ${sectionLabel(section)}`);
+    onClose();
+  };
+
+  return (
+    <aside
+      aria-label="Search result"
+      className="absolute inset-x-3 bottom-20 z-10 flex items-center gap-3 rounded-2xl border bg-popover p-3 text-popover-foreground shadow-xl lg:right-auto lg:bottom-4 lg:left-4 lg:w-[22rem]"
+    >
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-heading text-base leading-tight font-semibold">{place.name}</p>
+        <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+          {rating ? (
+            <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-foreground">
+              <Star className="size-3 fill-amber-400 text-amber-400" /> {rating.toFixed(1)}
+            </span>
+          ) : null}
+          <span className="truncate">{place.address ?? "No address listed"}</span>
+        </p>
+      </div>
+      {canContribute && ordered.length ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button className="h-10 shrink-0 gap-1 rounded-full px-3.5" />}>
+            <Plus className="size-4" /> {suggesting ? "Suggest" : "Add"}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="end" className="max-h-72 w-60 overflow-y-auto">
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{suggesting ? "Suggest for" : "Add to"}</DropdownMenuLabel>
+              {ordered.map((s) => (
+                <DropdownMenuItem key={s.id} onClick={() => addTo(s)}>
+                  <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
+                  <span className="truncate">{sectionLabel(s)}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+      <Button variant="ghost" size="icon" className="size-10 shrink-0 text-muted-foreground" aria-label="Close search result" onClick={onClose}>
+        <X className="size-[18px]" />
+      </Button>
+    </aside>
   );
 }
 

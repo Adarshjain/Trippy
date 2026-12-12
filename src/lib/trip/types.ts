@@ -22,6 +22,7 @@ export type RichNode = {
 
 export type SectionKind = "list" | "day";
 export type TravelMode = "drive" | "walk" | "bicycle" | "transit";
+export const isTravelMode = (v: unknown): v is TravelMode => v === "drive" || v === "walk" || v === "bicycle" || v === "transit";
 export const TRAVEL_MODES: { value: TravelMode; label: string }[] = [
   { value: "drive", label: "Driving" },
   { value: "walk", label: "Walking" },
@@ -84,6 +85,8 @@ export interface PlaceData {
   suggested?: boolean;
   visited?: boolean;
   cost?: Cost | null;
+  /** How you get here from the stop before, when that differs from the day's usual way of getting around. */
+  arriveBy?: TravelMode | null;
 }
 export interface NoteData {
   doc?: RichDoc | null;
@@ -269,17 +272,22 @@ export interface TripSnapshot extends TripDoc {
 /** Day and list colours. All dark enough for white numbers on top. */
 export const SECTION_COLORS = ["#0a7c8c", "#c9452c", "#a16207", "#2a7d63", "#3b6fd4", "#7c5cd6", "#c2377a", "#44567a"];
 
-/** A cover photo from Unsplash. Shown hotlinked, with the photographer credited, as Unsplash asks. */
+/** A cover photo from Unsplash or Wikimedia Commons. Shown hotlinked, with the author credited. */
 export interface CoverPhoto {
   kind: "photo";
+  /** Where it came from. Absent means Unsplash (photos saved before Wikimedia was added). */
+  source?: "unsplash" | "wikimedia";
+  /** Unsplash photo id, or "wm:" + the Commons file name. */
   id: string;
-  /** Unsplash "raw" image address; size parameters are added when it is shown. */
+  /** Unsplash "raw" image address (size parameters are added when shown), or a ready-sized Wikimedia thumbnail. */
   url: string;
   /** Dominant colour, shown while the photo loads. */
   color: string | null;
   author: string;
   authorUrl: string;
   pageUrl: string;
+  /** Licence short name for Wikimedia photos, e.g. "CC BY-SA 4.0". */
+  license?: string;
 }
 /** "none" = the photo was removed on purpose; keep the drawn scene and don't look one up again. */
 export type TripCover = CoverPhoto | { kind: "none" };

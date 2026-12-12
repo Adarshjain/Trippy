@@ -235,18 +235,30 @@ export function sortedSections(sections: Section[]): Section[] {
 export const blocksOf = (blocks: Block[], sectionId: string) =>
   blocks.filter((b) => b.sectionId === sectionId).sort(byPosition);
 
+/**
+ * A sort key between two others. Keys that were not made here (older data, hand edits) can be ones the
+ * key generator refuses to read; those still sort as plain text, so fall back to a key that does too.
+ */
+function keyBetween(before: string | null, after: string | null): string {
+  try {
+    return generateKeyBetween(before, after);
+  } catch {
+    return before === null ? generateKeyBetween(null, null) : `${before}V`;
+  }
+}
+
 export function positionAtEnd(items: { position: string }[]): string {
   let last: string | null = null;
   for (const i of items) if (last === null || i.position > last) last = i.position;
-  return generateKeyBetween(last, null);
+  return keyBetween(last, null);
 }
 
 /** Position for inserting at `index` of an already-sorted list (the moved item itself excluded). */
 export function positionAt(sorted: { position: string }[], index: number): string {
   const before = index > 0 ? sorted[index - 1].position : null;
   const after = index < sorted.length ? sorted[index].position : null;
-  if (before !== null && after !== null && before >= after) return generateKeyBetween(before, null);
-  return generateKeyBetween(before, after);
+  if (before !== null && after !== null && before >= after) return keyBetween(before, null);
+  return keyBetween(before, after);
 }
 
 // ---------------------------------------------------------------- dates

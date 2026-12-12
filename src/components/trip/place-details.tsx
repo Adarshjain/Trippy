@@ -1,18 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown, Clock, ExternalLink, Globe, MapPin, Phone, Star, Trash2, X } from "lucide-react";
+import { Banknote, CheckCircle2, ChevronDown, Circle, Clock, ExternalLink, Globe, MapPin, Phone, Star, Trash2, X } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/client/http";
-import { fmtTimeRange } from "@/lib/format";
+import { fmtMoney, fmtTimeRange } from "@/lib/format";
 import { hoursWarning, weekdayOf } from "@/lib/trip/hours";
 import type { Block, PlaceData, PlaceInfo, Section } from "@/lib/trip/types";
 import { Attachments } from "./attachments";
 import { NumberPin } from "./blocks";
 import { canEditBlock, locate } from "./derived";
+import { CostDialog } from "./money";
+import { costOf } from "./reservations";
 import { RichText } from "./rich-text";
 import { useTrip } from "./store";
 
@@ -66,6 +68,11 @@ function Details({ block, section, number }: { block: Block; section: Section; n
   const select = useTrip((s) => s.select);
   const editable = useTrip((s) => canEditBlock(s, block));
   const isMember = useTrip((s) => !s.shareToken);
+  const canEditTrip = useTrip((s) => s.canEdit);
+  const tripCurrency = useTrip((s) => s.trip.currency);
+  const [costOpen, setCostOpen] = useState(false);
+  const cost = costOf(block);
+  const visited = block.data.visited === true;
   const data = block.data as PlaceData;
   const loc = locate(block, places);
   const details = loc.place?.details ?? null;
@@ -139,6 +146,32 @@ function Details({ block, section, number }: { block: Block; section: Section; n
             ) : null}
           </div>
         </div>
+
+        {canEditTrip ? (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              aria-pressed={visited}
+              className={cn("h-10 gap-1.5 rounded-full px-3.5", visited && "border-primary/40 bg-primary-soft text-primary-strong hover:bg-primary-soft")}
+              onClick={() => patch({ visited: visited ? null : true })}
+            >
+              {visited ? <CheckCircle2 /> : <Circle />} {visited ? "Visited" : "Mark as visited"}
+            </Button>
+            <Button variant="outline" className="h-10 gap-1.5 rounded-full px-3.5" onClick={() => setCostOpen(true)}>
+              <Banknote /> {cost ? <span className="tabular-nums">{fmtMoney(cost.amount, cost.currency)}</span> : "Add cost"}
+            </Button>
+          </div>
+        ) : visited || cost ? (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+            {visited ? (
+              <span className="inline-flex items-center gap-1">
+                <CheckCircle2 className="size-4 text-primary-strong" /> Visited
+              </span>
+            ) : null}
+            {cost ? <span className="font-medium text-foreground tabular-nums">{fmtMoney(cost.amount, cost.currency)}</span> : null}
+          </p>
+        ) : null}
+        {costOpen ? <CostDialog title={loc.name} cost={cost} tripCurrency={tripCurrency} onSave={(c) => patch({ cost: c })} onClose={() => setCostOpen(false)} /> : null}
 
         {loading ? <Skeleton className="h-16 w-full" /> : null}
 

@@ -239,3 +239,51 @@ export function parseRailRadar(json: unknown, number: string): TrainLookup | nul
   stops[stops.length - 1] = { ...stops[stops.length - 1], depart: null };
   return { number: str(train.number) ?? number, name: str(train.name) ?? number, stops, source: "railradar" };
 }
+
+/**
+ * IRCTC API on RapidAPI (irctc1.p.rapidapi.com, GET /api/v1/getTrainSchedule?trainNo=12951). The documented response is a
+ * list of stations, each with `station_code`, `station_name`, `day` (1-based journey day), `stop` (false for pass-through
+ * stations) and `std_min` / `sta_min`: minutes since midnight of that day (1420 = 23:40). It is wrapped as
+ * `{ status, message, data }`, where `data` is the list itself or `{ train_name, route: [...] }`. Key names and time
+ * formats vary between versions, so every field is read tolerantly ("HH:mm" strings are accepted instead of minutes).
+ */
+export function parseIrctcRapid(json: unknown, number: string): TrainLookup | null {
+  if (!isObj(json) || json.status === false || json.success === false) return null;
+  const data = json.data;
+  const dataObj = isObj(data) ? data : null;
+  const rows = Array.isArray(data) ? data : dataObj && Array.isArray(dataObj.route) ? dataObj.route : null;
+  if (!rows) return null;
+  const name = (dataObj && (str(dataObj.train_name) ?? str(dataObj.trainName) ?? str(dataObj.name))) ?? str(json.train_name) ?? number;
+
+  // Minutes since midnight (number or numeric string) or an "HH:mm" string -> { time: "HH:mm", extraDays }.
+  const clock = (v: unknown): { time: string; extraDays: number } | null => {
+    const hm = /^(\d{1,2}):(\d{2})/.exec(str(v) ?? "");
+    if (hm) {
+      const h = Number(hm[1]);
+      const m = Number(hm[2]);
+      return h < 24 && m < 60 ? { time: `${pad(h)}:${pad(m)}`, extraDays: 0 } : null;
+    }
+    const n = typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v) : typeof v === "number" ? v : null;
+    if (n === null || !Number.isFinite(n) || n < 0) return null;
+    const mins = Math.round(n);
+    return { time: `${pad(Math.floor((mins % 1440) / 60))}:${pad(mins % 60)}`, extraDays: Math.floor(mins / 1440) };
+  };
+
+  const stops: TrainStop[] = [];
+  for (const r of rows) {
+    if (!isObj(r)) continue;
+    const halt = r.stop ?? r.is_halt ?? r.halt;
+    if (halt === false || halt === 0 || halt === "false" || halt === "0") continue;
+    const code = str(r.station_code) ?? str(r.stationCode) ?? str(r.code);
+    if (!code) continue;
+    const arr = clock(r.sta_min ?? r.arrive ?? r.arrival ?? r.sta);
+    const dep = clock(r.std_min ?? r.depart ?? r.departure ?? r.std);
+    const dayRaw = num(r.day) ?? num(r.day_count);
+    const day = Math.max(1, Math.round(dayRaw ?? 1 + (arr?.extraDays ?? dep?.extraDays ?? 0)));
+    stops.push({ code, name: str(r.station_name) ?? str(r.stationName) ?? str(r.name) ?? code, arrive: arr?.time ?? null, depart: dep?.time ?? null, day });
+  }
+  if (stops.length < 2) return null;
+  stops[0] = { ...stops[0], arrive: null };
+  stops[stops.length - 1] = { ...stops[stops.length - 1], depart: null };
+  return { number, name, stops, source: "irctc-rapidapi" };
+}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyOps, blocksOf, deleteDayOps, insertDayOps, invertOps, opSchema, positionAt, positionAtEnd, setDatesOps, sortedSections, type Op } from "@/lib/trip/ops";
+import { travelRuns } from "@/lib/trip/travel";
 import type { Block, Section, TripDoc } from "@/lib/trip/types";
 
 const section = (id: string, over: Partial<Section> = {}): Section => ({
@@ -67,6 +68,24 @@ describe("ops", () => {
     expect(first < list[0].position).toBe(true);
     expect(mid > list[0].position && mid < list[1].position).toBe(true);
     expect(end > list[1].position).toBe(true);
+  });
+
+  it("still places items next to a sort key it did not make", () => {
+    const odd = [{ position: "a0" }, { position: "z4" }];
+    const end = positionAtEnd(odd);
+    expect(end > "z4").toBe(true);
+    expect(positionAtEnd([...odd, { position: end }]) > end).toBe(true);
+    expect(positionAt(odd, 2) > "z4").toBe(true);
+    expect(positionAt([{ position: "z4" }], 0) < "z4").toBe(true);
+  });
+
+  it("splits a day into stretches travelled the same way", () => {
+    const p = (n: number) => ({ lat: n, lng: n });
+    const runs = travelRuns([p(0), p(1), p(2), p(3)], ["drive", "drive", "walk"]);
+    expect(runs.map((r) => [r.mode, r.points.length])).toEqual([["drive", 3], ["walk", 2]]);
+    expect(runs[1].points).toEqual([p(2), p(3)]);
+    expect(travelRuns([p(0), p(1)], ["walk"])[0].key).toBe(travelRuns([p(0), p(1)], ["walk"])[0].key);
+    expect(travelRuns([p(0)], [])).toEqual([]);
   });
 
   it("keeps day sections in step with trip dates", () => {

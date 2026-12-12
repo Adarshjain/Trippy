@@ -6,7 +6,7 @@ import { cn } from "cn";
 import type { CoverPhoto, TripCover as Cover } from "@/lib/trip/types";
 
 /**
- * What sits at the top of a trip: a photo of the place (from Unsplash, with its photographer credited),
+ * What sits at the top of a trip: a photo of the place (from Unsplash or Wikimedia Commons, with its author credited),
  * or, when there is none, a flat drawn scene picked from the trip's name, and otherwise from its id
  * so it never changes between visits.
  */
@@ -46,8 +46,9 @@ export function tripMoment(startDate: string | null, endDate: string | null, tod
 
 const withUtm = (url: string) => `${url}${url.includes("?") ? "&" : "?"}utm_source=trippy&utm_medium=referral`;
 
-/** An Unsplash image address cropped to the size we show it at. */
+/** An Unsplash image address cropped to the size we show it at. Wikimedia ones are already 1600px wide and stay as they are. */
 function sized(photo: CoverPhoto, w: number, h: number) {
+  if (photo.source === "wikimedia") return photo.url;
   return `${photo.url}${photo.url.includes("?") ? "&" : "?"}w=${w}&h=${h}&fit=crop&crop=entropy&q=70&auto=format`;
 }
 
@@ -76,12 +77,12 @@ export function TripCover({
     const [w, h] = wide ? [1200, 400] : [640, 320];
     return (
       <div className={cn("size-full overflow-hidden bg-primary-soft", className)} style={photo.color ? { backgroundColor: photo.color } : undefined}>
-        {/* Unsplash asks for its photos to be loaded straight from its own addresses, so no image optimiser here. */}
+        {/* Unsplash asks for its photos to be loaded straight from its own addresses, and Wikimedia's are already sized thumbnails, so no image optimiser here. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           key={photo.id}
           src={sized(photo, w, h)}
-          srcSet={`${sized(photo, w, h)} 1x, ${sized(photo, w * 2, h * 2)} 2x`}
+          srcSet={photo.source === "wikimedia" ? undefined : `${sized(photo, w, h)} 1x, ${sized(photo, w * 2, h * 2)} 2x`}
           alt=""
           decoding="async"
           className="block size-full object-cover"
@@ -98,11 +99,28 @@ export function TripCover({
   );
 }
 
-/** "Photo: Name / Unsplash", linking to both, as Unsplash asks. Renders nothing for a drawn scene. */
+/**
+ * "Photo: Name / Unsplash", linking to both, as Unsplash asks; or "Photo: Name / Wikimedia Commons (licence)",
+ * linking to the file page. Renders nothing for a drawn scene.
+ */
 export function CoverCredit({ cover, className }: { cover?: Cover | null; className?: string }) {
   const photo = coverPhoto(cover);
   if (!photo) return null;
   const link = "rounded-sm underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none";
+  if (photo.source === "wikimedia") {
+    return (
+      <span
+        className={cn(
+          "inline-flex max-w-full items-center gap-1 rounded-full bg-[rgb(16_24_40/0.72)] px-2 py-[3px] text-[11px] leading-4 font-medium text-white",
+          className,
+        )}
+      >
+        <a href={photo.pageUrl} target="_blank" rel="noreferrer" className={cn(link, "truncate")}>
+          Photo: {photo.author} / Wikimedia Commons{photo.license ? ` (${photo.license})` : ""}
+        </a>
+      </span>
+    );
+  }
   return (
     <span
       className={cn(

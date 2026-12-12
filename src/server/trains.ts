@@ -1,6 +1,6 @@
 import "server-only";
 import type { TrainLookup } from "@/lib/trip/lookup";
-import { parseRailRadar } from "@/lib/trip/lookup-parsers";
+import { parseIrctcRapid, parseRailRadar } from "@/lib/trip/lookup-parsers";
 import { fetchJson, readLookupCache, writeLookupCache } from "./lookup-util";
 
 interface Provider {
@@ -9,12 +9,27 @@ interface Provider {
   run: (key: string, number: string) => Promise<TrainLookup | null>;
 }
 
-/** Providers in the order we try them. Each is only used when its key is set. */
+/**
+ * Providers in the order we try them. Each is only used when its key is set; the next one is tried when a provider
+ * returns nothing. The second one reuses the RAPIDAPI_KEY already used for flights (subscribe to the "IRCTC" API on RapidAPI).
+ */
 const providers = (): Provider[] => [
   {
     id: "railradar",
     key: process.env.RAILRADAR_API_KEY,
     run: async (key, number) => parseRailRadar(await fetchJson("railradar", `https://api.railradar.in/v1/trains/${encodeURIComponent(number)}?haltsOnly=true`, { "X-Api-Key": key }), number),
+  },
+  {
+    id: "irctc-rapidapi",
+    key: process.env.RAPIDAPI_KEY,
+    run: async (key, number) =>
+      parseIrctcRapid(
+        await fetchJson("irctc-rapidapi", `https://irctc1.p.rapidapi.com/api/v1/getTrainSchedule?trainNo=${encodeURIComponent(number)}`, {
+          "x-rapidapi-key": key,
+          "x-rapidapi-host": "irctc1.p.rapidapi.com",
+        }),
+        number,
+      ),
   },
 ];
 

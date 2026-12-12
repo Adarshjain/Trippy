@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Command as CommandPrimitive } from "cmdk";
-import { Loader2, MapPin, PenLine, Plus } from "lucide-react";
+import { Loader2, MapPin, PenLine, Plus, Search } from "lucide-react";
 import { nanoid } from "nanoid";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -23,17 +23,20 @@ export type PickedPlace = { place: PlaceInfo } | { customName: string };
 /**
  * Type-ahead place search. Picking a suggestion loads the place's details;
  * the last row adds whatever was typed as a plain entry with no map location.
+ * With `search` it only looks places up (used on the map): no "add as typed" row.
  */
 export function PlaceSearch({
   onPick,
   bias,
   placeholder = "Add a place",
   className,
+  search = false,
 }: {
   onPick: (picked: PickedPlace) => void;
   bias?: { lat: number; lng: number } | null;
   placeholder?: string;
   className?: string;
+  search?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -114,8 +117,13 @@ export function PlaceSearch({
         }
       }}
     >
-      <div className="flex h-11 items-center gap-2 rounded-[14px] px-3.5 text-primary-strong focus-within:ring-3 focus-within:ring-ring/40 focus-within:ring-inset">
-        {picking || loading ? <Loader2 className="size-[18px] shrink-0 animate-spin" /> : <Plus className="size-[18px] shrink-0" />}
+      <div
+        className={cn(
+          "flex h-11 items-center gap-2 px-3.5 focus-within:ring-3 focus-within:ring-ring/40 focus-within:ring-inset",
+          search ? "rounded-full text-muted-foreground" : "rounded-[14px] text-primary-strong",
+        )}
+      >
+        {picking || loading ? <Loader2 className="size-[18px] shrink-0 animate-spin" /> : search ? <Search className="size-[18px] shrink-0" /> : <Plus className="size-[18px] shrink-0" />}
         <CommandPrimitive.Input
           value={query}
           onValueChange={(v) => {
@@ -127,7 +135,10 @@ export function PlaceSearch({
           placeholder={placeholder}
           disabled={picking}
           enterKeyHint="search"
-          className="h-full w-full min-w-0 bg-transparent text-base text-foreground outline-none placeholder:text-sm placeholder:font-semibold placeholder:text-primary-strong focus:placeholder:font-normal focus:placeholder:text-muted-foreground lg:text-sm"
+          className={cn(
+            "h-full w-full min-w-0 bg-transparent text-base text-foreground outline-none placeholder:text-sm lg:text-sm",
+            search ? "placeholder:text-muted-foreground" : "placeholder:font-semibold placeholder:text-primary-strong focus:placeholder:font-normal focus:placeholder:text-muted-foreground",
+          )}
         />
       </div>
       <CommandPrimitive.List
@@ -153,6 +164,7 @@ export function PlaceSearch({
         {!loading && suggestions.length === 0 ? (
           <p className="px-2.5 py-2 text-xs text-muted-foreground">No matching places found.</p>
         ) : null}
+        {search ? null : (
         <CommandPrimitive.Item
           value={CUSTOM}
           onSelect={() => {
@@ -166,6 +178,7 @@ export function PlaceSearch({
             Add “{typed}” <span className="text-muted-foreground">without a map location</span>
           </span>
         </CommandPrimitive.Item>
+        )}
       </CommandPrimitive.List>
     </CommandPrimitive>
   );
