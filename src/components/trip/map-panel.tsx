@@ -171,7 +171,7 @@ function MapSearch({ onFound }: { onFound: (place: PlaceInfo) => void }) {
       search
       placeholder="Search the map"
       bias={center}
-      className="absolute top-3 right-[68px] left-3 max-w-sm rounded-full bg-card shadow-[0_2px_10px_rgb(27_39_56/0.18)]"
+      className="absolute top-3 right-[68px] left-3 isolate max-w-sm rounded-full bg-(--popover) before:absolute before:inset-0 before:-z-10 before:rounded-full before:backdrop-blur-xl before:backdrop-saturate-150 shadow-[0_2px_10px_rgb(27_39_56/0.18)]"
       onPick={(picked) => {
         if (!("place" in picked)) return;
         const { lat, lng } = picked.place;
@@ -262,7 +262,7 @@ function FoundCard({ place, onClose }: { place: PlaceInfo; onClose: () => void }
   );
 }
 
-const toolButton = "size-11 bg-card shadow-[0_2px_10px_rgb(27_39_56/0.18)] hover:bg-card";
+const toolButton = "glass-blur size-11 bg-card shadow-[0_2px_10px_rgb(27_39_56/0.18)] hover:bg-card";
 
 /** Satellite view and "where am I", stacked under the fit-all button. */
 function MapTools({ satellite, onSatellite, onLocated }: { satellite: boolean; onSatellite: () => void; onLocated: (p: Point) => void }) {

@@ -249,7 +249,7 @@ function Details({ block, section, number }: { block: Block; section: Section; n
           ) : null}
         </dl>
 
-        <div className="rounded-xl border bg-background p-3">
+        <div className="rounded-xl border bg-card p-3">
           <p className="mb-1 text-xs font-medium text-muted-foreground">
             Your notes{time ? ` · ${time}` : ""}
           </p>

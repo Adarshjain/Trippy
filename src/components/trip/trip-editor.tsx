@@ -15,6 +15,7 @@ import { PlanPanel } from "./plan-panel";
 import { createTripStore, TripStoreContext, useTrip, useTripStore } from "./store";
 import { TripBanner, TripChrome, TripDesktopBar, TripTopBar } from "./trip-header";
 import { TimeProvider, useTripTimeCtx } from "./zones";
+import { TripBackdrop } from "@/components/app/trip-cover";
 
 type Tab = "plan" | "map" | "budget";
 const TABS: { id: Tab; label: string; icon: typeof List }[] = [
@@ -46,6 +47,7 @@ function Editor({ maps }: { maps: MapConfig }) {
   const isMember = useTrip((s) => !s.shareToken);
   const selectedId = useTrip((s) => s.selectedBlockId);
   const needsCover = useTrip((s) => s.canEdit && s.cover === null);
+  const cover = useTrip((s) => s.cover);
   const [tab, setTab] = useState<Tab>("plan");
   /** On phones: has the plan been scrolled past the banner, so the small bar should slide in? */
   const [scrolled, setScrolled] = useState(false);
@@ -150,7 +152,8 @@ function Editor({ maps }: { maps: MapConfig }) {
     <RoutesContext.Provider value={routes}>
       <TimeProvider value={times}>
       <TripChrome>
-        <div className={cn("flex flex-col bg-background lg:h-dvh lg:overflow-hidden", tab === "map" ? "h-dvh overflow-hidden" : "min-h-dvh")}>
+        <TripBackdrop cover={cover} />
+        <div className={cn("flex flex-col lg:h-dvh lg:overflow-hidden", tab === "map" ? "h-dvh overflow-hidden" : "min-h-dvh")}>
           {tab !== "plan" ? <TripTopBar /> : null}
           <div className="flex min-h-0 flex-1">
             <div className={cn("relative flex min-w-0 flex-col lg:w-[min(46%,40rem)] lg:shrink-0", !desktop && tab === "map" ? "hidden" : "flex-1 lg:flex-none")}>
@@ -163,7 +166,7 @@ function Editor({ maps }: { maps: MapConfig }) {
                 <div className={cn(tab !== "plan" && "hidden lg:block")}>
                   <TripBanner />
                 </div>
-                <div className="sticky top-0 z-20 hidden bg-background px-5 pt-3.5 pb-2 lg:flex" role="tablist" aria-label="Trip sections">
+                <div className="sticky top-0 z-20 hidden px-5 pt-3.5 pb-2 backdrop-blur-xl lg:flex" role="tablist" aria-label="Trip sections">
                   <div className="flex gap-1 rounded-full bg-secondary p-[5px]">
                     {TABS.filter((t) => t.id !== "map").map((t) => {
                       const active = section === t.id;
@@ -193,7 +196,7 @@ function Editor({ maps }: { maps: MapConfig }) {
               <div data-no-pull className="relative size-full overflow-hidden bg-secondary lg:rounded-3xl lg:border">
                 <MapPanel markers={markers} stays={stays} config={maps} visible={mapVisible} />
                 {markers.length > 1 ? (
-                  <Button variant="secondary" size="icon" className="absolute top-3 right-3 size-11 bg-card shadow-[0_2px_10px_rgb(27_39_56/0.18)] hover:bg-card" aria-label="Show all places" onClick={fit}>
+                  <Button variant="secondary" size="icon" className="glass-blur absolute top-3 right-3 size-11 bg-card shadow-[0_2px_10px_rgb(27_39_56/0.18)] hover:bg-card" aria-label="Show all places" onClick={fit}>
                     <Maximize2 className="size-[18px]" />
                   </Button>
                 ) : null}
@@ -209,7 +212,7 @@ function Editor({ maps }: { maps: MapConfig }) {
             className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 flex justify-center lg:hidden"
             aria-label="Trip sections"
           >
-            <div className="pointer-events-auto flex gap-0.5 rounded-full border bg-card/95 p-1 shadow-[0_6px_24px_rgb(27_39_56/0.22)] backdrop-blur">
+            <div className="pointer-events-auto flex gap-0.5 glass-blur rounded-full border bg-card p-1 shadow-[0_6px_24px_rgb(27_39_56/0.22)]">
               {TABS.map((t) => {
                 const active = tab === t.id;
                 return (

@@ -74,7 +74,7 @@ export function PullToRefresh() {
     >
       <span
         className={cn(
-          "-mt-11 grid size-10 place-items-center rounded-full border bg-card shadow-[0_4px_16px_rgb(27_39_56/0.2)] transition-colors",
+          "glass-blur -mt-11 grid size-10 place-items-center rounded-full border bg-card shadow-[0_4px_16px_rgb(27_39_56/0.2)] transition-colors",
           ready || reloading ? "text-primary-strong" : "text-muted-foreground",
         )}
       >

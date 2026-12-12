@@ -371,7 +371,7 @@ function PreviewCard({ preview, onBack, onChange }: { preview: Preview; onBack: 
       </ol>
 
       {error ? <ErrorNote>{error}</ErrorNote> : null}
-      <div className="sticky bottom-0 -mx-4 flex gap-2 border-t border-border bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="sticky bottom-0 -mx-4 flex gap-2 glass-blur border-t border-(--glass-line) bg-background/60 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <Button variant="secondary" className="h-12 px-6 text-base font-semibold" onClick={onBack} disabled={busy}>
           Back
         </Button>

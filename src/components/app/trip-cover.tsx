@@ -100,6 +100,23 @@ export function TripCover({
 }
 
 /**
+ * The trip's photo blurred past recognition, behind the whole page, so the glass panes over it pick up its colours.
+ * Renders nothing for a drawn scene: the app's usual wash stays.
+ */
+export function TripBackdrop({ cover }: { cover?: Cover | null }) {
+  const photo = coverPhoto(cover);
+  const [failedId, setFailedId] = useState<string | null>(null);
+  if (!photo || failedId === photo.id) return null;
+  return (
+    <div className="backdrop backdrop-photo" aria-hidden="true">
+      {/* A tiny copy is enough for something this blurred. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img key={photo.id} src={sized(photo, 160, 160)} alt="" decoding="async" onError={() => setFailedId(photo.id)} />
+    </div>
+  );
+}
+
+/**
  * "Photo: Name / Unsplash", linking to both, as Unsplash asks; or "Photo: Name / Wikimedia Commons (licence)",
  * linking to the file page. Renders nothing for a drawn scene.
  */

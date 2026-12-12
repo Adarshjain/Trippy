@@ -34,6 +34,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${sans.variable} ${heading.variable} ${mono.variable} h-full antialiased`} suppressHydrationWarning>
       <body className="flex min-h-full flex-col bg-background text-foreground">
+        {/* Sits behind every page; a trip lays its own photo over it. */}
+        <div className="backdrop" aria-hidden="true">
+          <div className="backdrop-wash" />
+        </div>
         <ThemeProvider>
           <TooltipProvider delay={300}>{children}</TooltipProvider>
           <Toaster position="top-center" />

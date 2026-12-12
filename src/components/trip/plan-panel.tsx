@@ -540,7 +540,7 @@ function DragPreview({ block }: { block: Block }) {
           : block.type === "heading"
             ? String(block.data.text || "Subheading")
             : RESERVATION_META[block.type as ReservationType].label;
-  return <div className="cursor-grabbing rounded-2xl border bg-card px-3.5 py-3 text-[15px] font-semibold shadow-[0_12px_32px_rgb(27_39_56/0.2)]">{label}</div>;
+  return <div className="glass-blur cursor-grabbing rounded-2xl border bg-card px-3.5 py-3 text-[15px] font-semibold shadow-[0_12px_32px_rgb(27_39_56/0.2)]">{label}</div>;
 }
 
 function SectionCard({

@@ -179,7 +179,8 @@ export function BudgetPanel() {
 
   return (
     <div className="space-y-6 p-4 pb-28 lg:pb-10">
-      <section aria-label="Budget summary" className="space-y-4 rounded-[22px] bg-primary p-5 text-primary-foreground">
+      {/* A solid block of colour, not glass, so what sits on it is solid too. */}
+      <section aria-label="Budget summary" className="space-y-4 rounded-[22px] bg-primary p-5 text-primary-foreground [--card:var(--card-solid)] [--secondary:var(--secondary-solid)]">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-sm font-semibold">Spent so far</p>
