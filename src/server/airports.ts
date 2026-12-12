@@ -25,3 +25,11 @@ export function searchAirports(query: string, limit = 8): Airport[] {
     .slice(0, limit)
     .map(({ a }) => ({ iata: a[0], name: a[1], city: a[2], country: a[3], lat: a[4], lng: a[5] }));
 }
+
+const BY_IATA = new Map(AIRPORTS.map((a) => [a[0], a]));
+
+/** The bundled airport for an IATA code, or null when it isn't in our data. */
+export function airportByIata(iata: string): Airport | null {
+  const a = BY_IATA.get(iata.trim().toUpperCase());
+  return a ? { iata: a[0], name: a[1], city: a[2], country: a[3], lat: a[4], lng: a[5] } : null;
+}

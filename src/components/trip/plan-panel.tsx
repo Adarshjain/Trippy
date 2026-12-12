@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   closestCorners,
   DndContext,
@@ -18,14 +18,23 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSo
 import {
   ArrowDown,
   ArrowUp,
+  CalendarMinus,
+  CalendarPlus,
   ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  ExternalLink,
+  Heading,
+  LayoutList,
   ListChecks,
   ListPlus,
+  ListTree,
   Loader2,
   MoreHorizontal,
   MoreVertical,
   Palette,
   Pencil,
+  Plus,
   Route,
   StickyNote,
   Trash2,
@@ -48,20 +57,24 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { api, errorMessage } from "@/lib/client/http";
+import { useIsDesktop } from "@/lib/client/hooks";
 import { fmtDayHead } from "@/lib/format";
-import { formatDuration } from "@/lib/geo";
-import { blocksOf, byPosition, positionAt, positionAtEnd, setDatesOps, type Op } from "@/lib/trip/ops";
+import { formatDistance, formatDuration } from "@/lib/geo";
+import { blocksOf, byPosition, deleteDayOps, insertDayOps, positionAt, positionAtEnd, setDatesOps, type Op } from "@/lib/trip/ops";
 import { RESERVATION_TYPES, SECTION_COLORS, TRAVEL_MODES, type Block, type BlockType, type ReservationType, type Section, type TravelMode } from "@/lib/trip/types";
-import { BlockCard, DayBookings, sectionLabel } from "./blocks";
-import { locate, type Marker, type SectionView } from "./derived";
+import { BlockCard, DayBookings, LegChip, sectionLabel } from "./blocks";
+import { directionsUrl, locate, useRoutes, type Marker, type SectionView } from "./derived";
 import { PlaceSearch, type PickedPlace } from "./place-search";
 import { ReservationDialog } from "./reservation-dialog";
-import { bookingsByDay, RESERVATION_META, type DayBooking } from "./reservations";
+import { bookingsByDay, isReservation, RESERVATION_META, type DayBooking } from "./reservations";
 import { RichText } from "./rich-text";
 import { newId, useTrip, useTripStore } from "./store";
 
 const SECTION_DROP = "section:";
+const COMPACT_KEY = "trippy:compact-plan";
+const BOOKINGS_LIST = "Bookings";
 
 export function PlanPanel({ views, markers }: { views: SectionView[]; markers: Marker[] }) {
   const store = useTripStore();
@@ -69,6 +82,24 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
   const canEdit = useTrip((s) => s.canEdit);
   const hasDates = useTrip((s) => Boolean(s.trip.startDate));
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [booking, setBooking] = useState<ReservationType | null>(null);
+  /** Compact view: small photos and no opening-hours line, to fit more of the day on screen. */
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    try {
+      // Read after mount, so the server and the first browser render agree.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (localStorage.getItem(COMPACT_KEY) === "1") setCompact(true);
+    } catch {}
+  }, []);
+  const toggleCompact = () =>
+    setCompact((c) => {
+      try {
+        localStorage.setItem(COMPACT_KEY, c ? "0" : "1");
+      } catch {}
+      return !c;
+    });
   /** While dragging: block ids per section, so an item can visibly move between sections before it is dropped. */
   const [dragOrder, setDragOrder] = useState<Record<string, string[]> | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -178,6 +209,43 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
     requestAnimationFrame(() => document.getElementById(`section-title-${id}`)?.focus());
   };
 
+  const allCollapsed = views.length > 0 && views.every((v) => collapsed[v.section.id]);
+  const toggleAll = () => setCollapsed(allCollapsed ? {} : Object.fromEntries(views.map((v) => [v.section.id, true])));
+  const jumpTo = (sectionId: string) => {
+    setCollapsed((c) => ({ ...c, [sectionId]: false }));
+    setOutlineOpen(false);
+    // Wait for the sheet to close and release the page before scrolling.
+    setTimeout(() => document.getElementById(`section-${sectionId}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 250);
+  };
+
+  /** Bookings added from the bar live in one list; each still shows up on the days it happens. */
+  const addBooking = (type: ReservationType, data: Record<string, unknown>) => {
+    const s = store.getState();
+    const listSections = s.sections.filter((x) => x.kind === "list").sort(byPosition);
+    let sectionId = listSections.find((x) => x.title.trim().toLowerCase() === BOOKINGS_LIST.toLowerCase())?.id;
+    const ops: Op[] = [];
+    if (!sectionId) {
+      sectionId = newId();
+      ops.push({
+        t: "section.create",
+        section: { id: sectionId, kind: "list", title: BOOKINGS_LIST, date: null, position: positionAtEnd(listSections), note: null, color: SECTION_COLORS[7], travelMode: "drive" },
+      });
+    }
+    ops.push({
+      t: "block.create",
+      block: { id: newId(), sectionId, type, position: positionAtEnd(blocksOf(s.blocks, sectionId)), data, createdBy: s.userId },
+    });
+    dispatch(ops);
+    toast.success(`${RESERVATION_META[type].label} added`, { description: "It is kept in the Bookings list and shown on its days." });
+  };
+  const bookingCount = useMemo(() => {
+    const n: Partial<Record<ReservationType, number>> = {};
+    for (const b of blockById.values()) if (isReservation(b.type)) n[b.type] = (n[b.type] ?? 0) + 1;
+    return n;
+  }, [blockById]);
+  const lastMarker = markers[markers.length - 1];
+  const startDate = useTrip((s) => s.trip.startDate);
+
   const render = (v: SectionView, i: number, group: SectionView[]) => {
     const ids = dragOrder?.[v.section.id];
     const blocks = ids ? ids.flatMap((id) => blockById.get(id) ?? []) : v.blocks;
@@ -189,6 +257,7 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
         bookings={bookings[v.section.id]}
         collapsed={Boolean(collapsed[v.section.id])}
         onToggle={() => setCollapsed((c) => ({ ...c, [v.section.id]: !c[v.section.id] }))}
+        dayCount={days.length}
         prev={v.section.kind === "list" ? group[i - 1]?.section : undefined}
         next={v.section.kind === "list" ? group[i + 1]?.section : undefined}
       />
@@ -211,7 +280,55 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
         setOrder(null);
       }}
     >
-      <div className="space-y-5 px-4 pt-4 pb-28 lg:px-5 lg:pt-3 lg:pb-10">
+      <div className="group/plan space-y-5 px-4 pt-4 pb-28 lg:px-5 lg:pt-3 lg:pb-10" data-compact={compact ? "" : undefined}>
+        <div className="space-y-2.5">
+          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] lg:-mx-5 lg:px-5 [&::-webkit-scrollbar]:hidden">
+            <Button variant="secondary" className="h-10 shrink-0 gap-1.5 px-3.5 text-sm font-semibold" onClick={() => setOutlineOpen(true)}>
+              <ListTree className="size-4" /> Outline
+            </Button>
+            <Button variant="secondary" className="h-10 shrink-0 gap-1.5 px-3.5 text-sm font-semibold" onClick={toggleAll}>
+              {allCollapsed ? <ChevronsUpDown className="size-4" /> : <ChevronsDownUp className="size-4" />}
+              {allCollapsed ? "Expand all" : "Collapse all"}
+            </Button>
+            <Button
+              variant="secondary"
+              aria-pressed={compact}
+              className={cn("h-10 shrink-0 gap-1.5 px-3.5 text-sm font-semibold", compact && "bg-primary-soft text-primary-strong hover:bg-primary-soft")}
+              onClick={toggleCompact}
+            >
+              <LayoutList className="size-4" /> Compact
+            </Button>
+          </div>
+          {canEdit ? (
+            <div
+              className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] lg:-mx-5 lg:px-5 [&::-webkit-scrollbar]:hidden"
+              role="group"
+              aria-label="Add a booking"
+            >
+              {RESERVATION_TYPES.map((t) => {
+                const meta = RESERVATION_META[t];
+                const count = bookingCount[t] ?? 0;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setBooking(t)}
+                    aria-label={`Add ${meta.label.toLowerCase()}${count ? `, ${count} so far` : ""}`}
+                    className="flex h-11 shrink-0 items-center gap-2 rounded-full border bg-card pr-2.5 pl-3 text-sm font-semibold outline-none transition-colors hover:bg-secondary focus-visible:ring-3 focus-visible:ring-ring/50"
+                  >
+                    <meta.icon className="size-[18px] text-primary-strong" />
+                    {meta.label}
+                    {count ? (
+                      <span className="grid h-5 min-w-5 place-items-center rounded-full bg-primary-soft px-1.5 text-xs font-bold text-primary-strong tabular-nums">{count}</span>
+                    ) : (
+                      <Plus className="size-4 text-muted-foreground" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
         {days.length ? (
           days.map(render)
         ) : (
@@ -241,7 +358,59 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
       <DragOverlay dropAnimation={null}>
         {active ? <DragPreview block={active} /> : null}
       </DragOverlay>
+      <Outline open={outlineOpen} onOpenChange={setOutlineOpen} views={views} onJump={jumpTo} />
+      {booking ? (
+        <ReservationDialog
+          type={booking}
+          initial={null}
+          open
+          defaultDate={startDate}
+          onOpenChange={(o) => !o && setBooking(null)}
+          bias={lastMarker ? { lat: lastMarker.lat, lng: lastMarker.lng } : null}
+          onSave={(data) => addBooking(booking, Object.fromEntries(Object.entries(data).filter(([, v]) => v !== null)))}
+        />
+      ) : null}
     </DndContext>
+  );
+}
+
+/** The whole trip at a glance: every day and list with what is on it. Tap one to jump there. */
+function Outline({ open, onOpenChange, views, onJump }: { open: boolean; onOpenChange: (o: boolean) => void; views: SectionView[]; onJump: (sectionId: string) => void }) {
+  const desktop = useIsDesktop();
+  const places = useTrip((s) => s.places);
+  const ordered = [...views.filter((v) => v.section.kind === "day"), ...views.filter((v) => v.section.kind === "list")];
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side={desktop ? "left" : "bottom"} className={cn("gap-0 overflow-y-auto", !desktop && "max-h-[82dvh] rounded-t-3xl pb-[max(1rem,env(safe-area-inset-bottom))]")}>
+        <SheetHeader>
+          <SheetTitle>Outline</SheetTitle>
+          <SheetDescription>Jump to a day or a list.</SheetDescription>
+        </SheetHeader>
+        <ul className="px-2 pb-3">
+          {ordered.map((v) => {
+            const names = v.blocks.filter((b) => b.type === "place").map((b) => locate(b, places).name);
+            const others = v.blocks.length - names.length;
+            const summary = names.length ? names.join(" · ") : others ? `${others} ${others === 1 ? "item" : "items"}` : "Nothing yet";
+            return (
+              <li key={v.section.id}>
+                <button
+                  type="button"
+                  onClick={() => onJump(v.section.id)}
+                  className="flex min-h-14 w-full items-center gap-3 rounded-2xl px-3 py-2 text-left outline-none hover:bg-secondary focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: v.section.color }} aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-semibold">{sectionLabel(v.section)}</span>
+                    <span className="block truncate text-[13px] text-muted-foreground">{summary}</span>
+                  </span>
+                  {names.length ? <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{names.length}</span> : null}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -254,7 +423,9 @@ function DragPreview({ block }: { block: Block }) {
         ? "Note"
         : block.type === "checklist"
           ? "Checklist"
-          : RESERVATION_META[block.type as ReservationType].label;
+          : block.type === "heading"
+            ? String(block.data.text || "Subheading")
+            : RESERVATION_META[block.type as ReservationType].label;
   return <div className="cursor-grabbing rounded-2xl border bg-card px-3.5 py-3 text-[15px] font-semibold shadow-[0_12px_32px_rgb(27_39_56/0.2)]">{label}</div>;
 }
 
@@ -264,6 +435,7 @@ function SectionCard({
   bookings,
   collapsed,
   onToggle,
+  dayCount,
   prev,
   next,
 }: {
@@ -272,6 +444,8 @@ function SectionCard({
   bookings?: DayBooking[];
   collapsed: boolean;
   onToggle: () => void;
+  /** How many days the trip has; its only day can't be deleted. */
+  dayCount: number;
   prev?: Section;
   next?: Section;
 }) {
@@ -286,6 +460,7 @@ function SectionCard({
   const [adding, setAdding] = useState<ReservationType | null>(null);
   const [optimizing, setOptimizing] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
+  const route = useRoutes()[section.id];
   const { setNodeRef, isOver } = useDroppable({ id: `${SECTION_DROP}${section.id}` });
 
   const update = (patch: Partial<Omit<Section, "id" | "kind">>, key?: string) =>
@@ -355,6 +530,22 @@ function SectionCard({
     dispatch([{ t: "section.delete", id: section.id }]);
     toast("List removed", { action: { label: "Undo", onClick: () => store.getState().undo() } });
   };
+  const docOf = () => {
+    const s = store.getState();
+    return { trip: s.trip, sections: s.sections, blocks: s.blocks, expenses: s.expenses };
+  };
+  const insertDayAfter = () => {
+    if (!section.date) return;
+    dispatch(insertDayOps(docOf(), section.date, newId));
+    toast("Day added. Later days moved one day on.", { action: { label: "Undo", onClick: () => store.getState().undo() } });
+  };
+  const deleteDay = () => {
+    const ops = deleteDayOps(docOf(), section.id);
+    if (!ops.length) return;
+    dispatch(ops);
+    toast("Day deleted. Later days moved one day back.", { action: { label: "Undo", onClick: () => store.getState().undo() } });
+  };
+  const dayLink = route ? directionsUrl(route.points, section.travelMode) : mine.length > 1 ? directionsUrl(mine, section.travelMode) : null;
   const swapWith = (other: Section) =>
     dispatch([
       { t: "section.update", id: section.id, patch: { position: other.position } },
@@ -369,7 +560,7 @@ function SectionCard({
   const toggle = "flex h-9 shrink-0 items-center gap-2 rounded-full pr-1.5 pl-1 outline-none hover:bg-secondary focus-visible:ring-3 focus-visible:ring-ring/50";
 
   return (
-    <section ref={setNodeRef} aria-label={sectionLabel(section)}>
+    <section ref={setNodeRef} id={`section-${section.id}`} aria-label={sectionLabel(section)} className="scroll-mt-20">
       <header className="flex min-h-9 items-center gap-1.5">
         {isDay && section.date ? (
           <h3 className="-ml-1 shrink-0">
@@ -447,6 +638,19 @@ function SectionCard({
                   <DropdownMenuItem disabled={mine.length < 3 || optimizing} onClick={optimize}>
                     <Route /> Optimise stop order
                   </DropdownMenuItem>
+                  {dayLink ? (
+                    <DropdownMenuItem render={<a href={dayLink} target="_blank" rel="noopener noreferrer" />}>
+                      <ExternalLink /> Open day in Google Maps
+                    </DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={insertDayAfter}>
+                    <CalendarPlus /> Add a day after this
+                  </DropdownMenuItem>
+                  <DropdownMenuItem variant="destructive" disabled={dayCount < 2} onClick={deleteDay}>
+                    <CalendarMinus /> Delete this day
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
                 </>
               ) : !section.note && !noteOpen ? (
                 <DropdownMenuItem
@@ -505,6 +709,24 @@ function SectionCard({
               className="mt-0.5 px-1 text-sm text-muted-foreground"
             />
           ) : null}
+          {route ? (
+            <p className="mt-0.5 flex items-center gap-1.5 px-1 text-[13px] text-muted-foreground">
+              <Route className="size-3.5 shrink-0" />
+              <span className="truncate">
+                {formatDuration(route.totalSeconds)} · {formatDistance(route.totalMeters)} of travel
+              </span>
+              {dayLink ? (
+                <a
+                  href={dayLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="relative shrink-0 rounded-sm font-semibold text-primary-strong outline-none before:absolute before:-inset-x-2 before:-inset-y-2.5 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+                >
+                  Open in Maps
+                </a>
+              ) : null}
+            </p>
+          ) : null}
           <div className={cn("mt-2 rounded-[18px] border bg-card transition-colors", isOver && "border-primary/60")}>
             {bookings?.length ? <DayBookings bookings={bookings} /> : null}
             <SortableContext items={blocks.map((b) => b.id)} strategy={verticalListSortingStrategy}>
@@ -514,6 +736,11 @@ function SectionCard({
                 ))}
               </ul>
             </SortableContext>
+            {route?.end && route.endLeg && blocks.length ? (
+              <div className="pb-1.5">
+                <LegChip leg={route.endLeg} mode={section.travelMode} href={route.endLink} label={`${route.start?.blockId === route.end.blockId ? "Back to" : "To"} ${route.end.name}`} />
+              </div>
+            ) : null}
             {!blocks.length && !bookings?.length && !canContribute ? <p className="px-3.5 py-4 text-sm text-muted-foreground">Nothing here yet.</p> : null}
             {canContribute ? (
               <div className={cn("flex items-center", blocks.length > 0 && "border-t border-dashed border-dash")}>
@@ -542,6 +769,14 @@ function SectionCard({
                         >
                           <ListChecks /> Checklist
                         </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => {
+                            const id = addBlock("heading", { text: "" });
+                            requestAnimationFrame(() => document.getElementById(`heading-${id}`)?.focus());
+                          }}
+                        >
+                          <Heading /> Subheading
+                        </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         {RESERVATION_TYPES.map((t) => {
                           const meta = RESERVATION_META[t];
@@ -566,6 +801,8 @@ function SectionCard({
           type={adding}
           initial={null}
           open
+          defaultDate={section.date}
+          bias={biasMarker ? { lat: biasMarker.lat, lng: biasMarker.lng } : null}
           onOpenChange={(o) => !o && setAdding(null)}
           onSave={(data) => {
             const clean = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== null));

@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AdvancedMarker, APIProvider, ColorScheme, Map as GoogleMap, Polyline, useMap } from "@vis.gl/react-google-maps";
+import { BedDouble, Layers, Loader2, LocateFixed } from "lucide-react";
 import { useTheme } from "next-themes";
+import { toast } from "sonner";
 import { cn } from "cn";
+import { Button } from "@/components/ui/button";
 import { decodePolyline, type Point } from "@/lib/geo";
-import { useRoutes, type Marker } from "./derived";
+import { useRoutes, type Marker, type Stay } from "./derived";
 import { useTrip } from "./store";
 
 export interface MapConfig {
@@ -19,30 +22,39 @@ interface Line {
   path: Point[];
 }
 
-function useLines(markers: Marker[]): Line[] {
+function useLines(): Line[] {
   const routes = useRoutes();
   return useMemo(() => {
     const lines: Line[] = [];
     for (const [sectionId, route] of Object.entries(routes)) {
-      const stops = markers.filter((m) => m.sectionId === sectionId);
+      const stops = route.points;
       route.legs.forEach((leg, i) => {
         const path = leg.polyline ? decodePolyline(leg.polyline) : stops[i] && stops[i + 1] ? [stops[i], stops[i + 1]] : [];
         if (path.length > 1) lines.push({ id: `${sectionId}:${i}`, color: route.color, path });
       });
     }
     return lines;
-  }, [routes, markers]);
+  }, [routes]);
 }
 
 /** The trip map: Google Maps when a browser key is configured, otherwise a simple sketch of the stops. */
-export function MapPanel({ markers, config, visible }: { markers: Marker[]; config: MapConfig; visible: boolean }) {
-  const lines = useLines(markers);
+export function MapPanel({ markers, stays, config, visible }: { markers: Marker[]; stays: Stay[]; config: MapConfig; visible: boolean }) {
+  const lines = useLines();
   return config.browserKey ? (
     <APIProvider apiKey={config.browserKey}>
-      <GoogleView markers={markers} lines={lines} mapId={config.mapId} visible={visible} />
+      <GoogleView markers={markers} stays={stays} lines={lines} mapId={config.mapId} visible={visible} />
     </APIProvider>
   ) : (
-    <SketchMap markers={markers} lines={lines} />
+    <SketchMap markers={markers} stays={stays} lines={lines} />
+  );
+}
+
+/** Where you are staying: a bed in a dark circle, so it reads apart from the numbered stops. */
+function StayPin() {
+  return (
+    <span className="grid size-7 place-items-center rounded-full bg-foreground text-background shadow-md ring-2 ring-white">
+      <BedDouble className="size-4" />
+    </span>
   );
 }
 
@@ -60,11 +72,13 @@ function Pin({ marker, selected }: { marker: Marker; selected: boolean }) {
   );
 }
 
-function GoogleView({ markers, lines, mapId, visible }: { markers: Marker[]; lines: Line[]; mapId: string | null; visible: boolean }) {
+function GoogleView({ markers, stays, lines, mapId, visible }: { markers: Marker[]; stays: Stay[]; lines: Line[]; mapId: string | null; visible: boolean }) {
   const { resolvedTheme } = useTheme();
   const selectedId = useTrip((s) => s.selectedBlockId);
   const select = useTrip((s) => s.select);
-  const first = markers[0];
+  const [satellite, setSatellite] = useState(false);
+  const [me, setMe] = useState<Point | null>(null);
+  const first = markers[0] ?? stays[0];
   return (
     <div className="relative size-full">
       <GoogleMap
@@ -74,6 +88,7 @@ function GoogleView({ markers, lines, mapId, visible }: { markers: Marker[]; lin
         colorScheme={resolvedTheme === "dark" ? ColorScheme.DARK : ColorScheme.LIGHT}
         defaultCenter={first ? { lat: first.lat, lng: first.lng } : { lat: 20, lng: 0 }}
         defaultZoom={first ? 12 : 2}
+        mapTypeId={satellite ? "hybrid" : "roadmap"}
         gestureHandling="greedy"
         disableDefaultUI
         zoomControl
@@ -95,28 +110,79 @@ function GoogleView({ markers, lines, mapId, visible }: { markers: Marker[]; lin
             <Pin marker={m} selected={m.blockId === selectedId} />
           </AdvancedMarker>
         ))}
-        <Camera markers={markers} visible={visible} />
+        {stays.map((s) => (
+          <AdvancedMarker key={s.blockId} position={{ lat: s.lat, lng: s.lng }} title={s.name} zIndex={500}>
+            <StayPin />
+          </AdvancedMarker>
+        ))}
+        {me ? (
+          <AdvancedMarker position={me} title="You are here" zIndex={900}>
+            <span className="block size-4 rounded-full bg-[#1a73e8] shadow-[0_0_0_6px_rgb(26_115_232/0.25)] ring-2 ring-white" />
+          </AdvancedMarker>
+        ) : null}
+        <Camera markers={markers} stays={stays} visible={visible} />
+        <MapTools satellite={satellite} onSatellite={() => setSatellite((v) => !v)} onLocated={setMe} />
       </GoogleMap>
     </div>
   );
 }
 
+const toolButton = "size-11 bg-card shadow-[0_2px_10px_rgb(27_39_56/0.18)] hover:bg-card";
+
+/** Satellite view and "where am I", stacked under the fit-all button. */
+function MapTools({ satellite, onSatellite, onLocated }: { satellite: boolean; onSatellite: () => void; onLocated: (p: Point) => void }) {
+  const map = useMap();
+  const [locating, setLocating] = useState(false);
+  const locate = () => {
+    if (!navigator.geolocation) {
+      toast.error("This browser can't share your location.");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        onLocated(p);
+        map?.panTo(p);
+        if ((map?.getZoom() ?? 0) < 14) map?.setZoom(15);
+        setLocating(false);
+      },
+      () => {
+        toast.error("Couldn't get your location. Check that location access is allowed for this site.");
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+    );
+  };
+  return (
+    <div className="absolute top-[68px] right-3 flex flex-col gap-2">
+      <Button variant="secondary" size="icon" className={cn(toolButton, satellite && "text-primary-strong")} aria-label="Satellite view" aria-pressed={satellite} onClick={onSatellite}>
+        <Layers className="size-[18px]" />
+      </Button>
+      <Button variant="secondary" size="icon" className={toolButton} aria-label="Show where I am" disabled={locating} onClick={locate}>
+        {locating ? <Loader2 className="size-[18px] animate-spin" /> : <LocateFixed className="size-[18px]" />}
+      </Button>
+    </div>
+  );
+}
+
 /** Keeps the camera useful: fit everything on load and on request, pan to the selected stop. */
-function Camera({ markers, visible }: { markers: Marker[]; visible: boolean }) {
+function Camera({ markers, stays, visible }: { markers: Marker[]; stays: Stay[]; visible: boolean }) {
   const map = useMap();
   const fitRequest = useTrip((s) => s.fitRequest);
   const selectedId = useTrip((s) => s.selectedBlockId);
-  const count = markers.length;
+  const count = markers.length + stays.length;
 
   useEffect(() => {
-    if (!map || !visible || !markers.length) return;
-    if (markers.length === 1) {
-      map.setCenter({ lat: markers[0].lat, lng: markers[0].lng });
+    const all: Point[] = [...markers, ...stays];
+    if (!map || !visible || !all.length) return;
+    if (all.length === 1) {
+      map.setCenter({ lat: all[0].lat, lng: all[0].lng });
       map.setZoom(14);
       return;
     }
     const bounds = new google.maps.LatLngBounds();
-    for (const m of markers) bounds.extend({ lat: m.lat, lng: m.lng });
+    for (const m of all) bounds.extend({ lat: m.lat, lng: m.lng });
     map.fitBounds(bounds, 56);
     // Re-fit when stops are added or removed, or when asked; not on every re-render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -137,12 +203,12 @@ const H = 1000;
 const PAD = 90;
 
 /** A plain drawing of the stops and routes, used when no Google Maps key is set. Not a real map. */
-function SketchMap({ markers, lines }: { markers: Marker[]; lines: Line[] }) {
+function SketchMap({ markers, stays, lines }: { markers: Marker[]; stays: Stay[]; lines: Line[] }) {
   const selectedId = useTrip((s) => s.selectedBlockId);
   const select = useTrip((s) => s.select);
 
   const project = useMemo(() => {
-    const pts: Point[] = [...markers, ...lines.flatMap((l) => l.path)];
+    const pts: Point[] = [...markers, ...stays, ...lines.flatMap((l) => l.path)];
     if (!pts.length) return null;
     const midLat = pts.reduce((a, p) => a + p.lat, 0) / pts.length;
     const kx = Math.cos((midLat * Math.PI) / 180);
@@ -157,7 +223,7 @@ function SketchMap({ markers, lines }: { markers: Marker[]; lines: Line[] }) {
     const offX = (W - (maxX - minX) * scale) / 2;
     const offY = (H - (maxY - minY) * scale) / 2;
     return (p: Point) => ({ x: offX + (p.lng * kx - minX) * scale, y: H - offY - (p.lat - minY) * scale });
-  }, [markers, lines]);
+  }, [markers, stays, lines]);
 
   return (
     <div className="relative size-full bg-muted/40">
@@ -175,6 +241,18 @@ function SketchMap({ markers, lines }: { markers: Marker[]; lines: Line[] }) {
               opacity={0.8}
             />
           ))}
+          {stays.map((s) => {
+            const { x, y } = project(s);
+            return (
+              <g key={s.blockId} transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`}>
+                <title>{s.name}</title>
+                <rect x={-22} y={-22} width={44} height={44} rx={12} className="fill-foreground" stroke="white" strokeWidth={5} />
+                <text textAnchor="middle" dominantBaseline="central" className="fill-background" fontSize={20} fontWeight={700}>
+                  H
+                </text>
+              </g>
+            );
+          })}
           {markers.map((m) => {
             const { x, y } = project(m);
             const selected = m.blockId === selectedId;

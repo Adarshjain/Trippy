@@ -8,7 +8,7 @@ import { api } from "@/lib/client/http";
 import { useIsDesktop } from "@/lib/client/hooks";
 import type { PlaceInfo, TripCover, TripSnapshot } from "@/lib/trip/types";
 import { BudgetPanel } from "./budget-panel";
-import { RoutesContext, useMarkers, useSectionRoutes, useSectionViews } from "./derived";
+import { RoutesContext, useMarkers, useSectionRoutes, useSectionViews, useStays } from "./derived";
 import { MapPanel, type MapConfig } from "./map-panel";
 import { PlaceDetails } from "./place-details";
 import { PlanPanel } from "./plan-panel";
@@ -53,7 +53,8 @@ function Editor({ maps }: { maps: MapConfig }) {
   const leftAt = useRef<{ tab: Tab; y: number } | null>(null);
   const views = useSectionViews();
   const markers = useMarkers(views);
-  const routes = useSectionRoutes(views, markers);
+  const stays = useStays();
+  const routes = useSectionRoutes(views, markers, stays);
 
   const fit = useCallback(() => store.setState((s) => ({ fitRequest: s.fitRequest + 1 })), [store]);
   // Phones scroll the page itself (so the browser's pull-to-refresh works); wide screens scroll the plan column.
@@ -187,7 +188,7 @@ function Editor({ maps }: { maps: MapConfig }) {
 
             <div className={cn("min-w-0 flex-1 lg:py-4 lg:pr-4", !mapVisible && "hidden")}>
               <div data-no-pull className="relative size-full overflow-hidden bg-secondary lg:rounded-3xl lg:border">
-                <MapPanel markers={markers} config={maps} visible={mapVisible} />
+                <MapPanel markers={markers} stays={stays} config={maps} visible={mapVisible} />
                 {markers.length > 1 ? (
                   <Button variant="secondary" size="icon" className="absolute top-3 right-3 size-11 bg-card shadow-[0_2px_10px_rgb(27_39_56/0.18)] hover:bg-card" aria-label="Show all places" onClick={fit}>
                     <Maximize2 className="size-[18px]" />

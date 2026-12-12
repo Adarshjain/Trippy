@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyOps, blocksOf, invertOps, opSchema, positionAt, positionAtEnd, setDatesOps, sortedSections, type Op } from "@/lib/trip/ops";
+import { applyOps, blocksOf, deleteDayOps, insertDayOps, invertOps, opSchema, positionAt, positionAtEnd, setDatesOps, sortedSections, type Op } from "@/lib/trip/ops";
 import type { Block, Section, TripDoc } from "@/lib/trip/types";
 
 const section = (id: string, over: Partial<Section> = {}): Section => ({
@@ -81,5 +81,53 @@ describe("ops", () => {
     const shorter = applyOps(withPlace, setDatesOps(withPlace, "2027-03-10", "2027-03-10", () => `d${n++}`));
     expect(shorter.sections.filter((s) => s.kind === "day").map((s) => s.date).sort()).toEqual(["2027-03-10", "2027-03-12"]);
     expect(sortedSections(after.sections)[0].kind).toBe("list");
+  });
+});
+
+describe("inserting and deleting days", () => {
+  const trip = (): TripDoc => ({
+    trip: { id: "t", title: "Trip", startDate: "2026-12-24", endDate: "2026-12-26", currency: "INR", budgetAmount: null },
+    sections: [
+      section("list", { kind: "list" }),
+      section("d1", { kind: "day", date: "2026-12-24", position: "a1" }),
+      section("d2", { kind: "day", date: "2026-12-25", position: "a2" }),
+      section("d3", { kind: "day", date: "2026-12-26", position: "a3" }),
+    ],
+    blocks: [block("b1", "d1", "a0"), block("b2", "d2", "a0"), block("b3", "d3", "a0")],
+    expenses: [],
+  });
+  const dates = (d: TripDoc) => Object.fromEntries(d.sections.filter((s) => s.kind === "day").map((s) => [s.id, s.date]));
+
+  it("inserts an empty day and moves the later ones on", () => {
+    const before = trip();
+    const ops = insertDayOps(before, "2026-12-24", () => "new");
+    for (const op of ops) expect(opSchema.safeParse(op).success).toBe(true);
+    const after = applyOps(before, ops);
+    expect(dates(after)).toEqual({ d1: "2026-12-24", new: "2026-12-25", d2: "2026-12-26", d3: "2026-12-27" });
+    expect(after.trip.endDate).toBe("2026-12-27");
+    expect(blocksOf(after.blocks, "d2").map((b) => b.id)).toEqual(["b2"]);
+    expect(blocksOf(after.blocks, "new")).toEqual([]);
+    expect(applyOps(after, invertOps(before, ops))).toEqual(before);
+  });
+
+  it("deletes a day with its contents and closes the gap", () => {
+    const before = trip();
+    const ops = deleteDayOps(before, "d2");
+    const after = applyOps(before, ops);
+    expect(dates(after)).toEqual({ d1: "2026-12-24", d3: "2026-12-25" });
+    expect(after.trip.endDate).toBe("2026-12-25");
+    expect(after.blocks.map((b) => b.id)).toEqual(["b1", "b3"]);
+    const undone = applyOps(after, invertOps(before, ops));
+    expect(dates(undone)).toEqual(dates(before));
+    expect(undone.blocks.map((b) => b.id).sort()).toEqual(["b1", "b2", "b3"]);
+    expect(undone.trip).toEqual(before.trip);
+  });
+
+  it("leaves a one-day trip and unknown days alone", () => {
+    const one = trip();
+    one.sections = one.sections.filter((s) => s.id === "d1");
+    expect(deleteDayOps(one, "d1")).toEqual([]);
+    expect(insertDayOps(trip(), "2027-01-01", () => "x")).toEqual([]);
+    expect(deleteDayOps(trip(), "list")).toEqual([]);
   });
 });

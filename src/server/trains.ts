@@ -1,0 +1,42 @@
+import "server-only";
+import type { TrainLookup } from "@/lib/trip/lookup";
+import { parseRailRadar } from "@/lib/trip/lookup-parsers";
+import { fetchJson, readLookupCache, writeLookupCache } from "./lookup-util";
+
+interface Provider {
+  id: string;
+  key: string | undefined;
+  run: (key: string, number: string) => Promise<TrainLookup | null>;
+}
+
+/** Providers in the order we try them. Each is only used when its key is set. */
+const providers = (): Provider[] => [
+  {
+    id: "railradar",
+    key: process.env.RAILRADAR_API_KEY,
+    run: async (key, number) => parseRailRadar(await fetchJson("railradar", `https://api.railradar.in/v1/trains/${encodeURIComponent(number)}?haltsOnly=true`, { "X-Api-Key": key }), number),
+  },
+];
+
+/** Looks an Indian Railways train up by its 5-digit number. Successful answers are cached for 7 days. */
+export async function lookupTrain(number: string): Promise<{ train: TrainLookup | null; configured: boolean }> {
+  const active = providers().filter((p): p is Provider & { key: string } => Boolean(p.key));
+  if (active.length === 0) return { train: null, configured: false };
+
+  const cacheKey = `train:${number}`;
+  const cached = await readLookupCache<TrainLookup>(cacheKey);
+  if (cached) return { train: cached, configured: true };
+
+  for (const p of active) {
+    try {
+      const train = await p.run(p.key, number);
+      if (train) {
+        await writeLookupCache(cacheKey, train);
+        return { train, configured: true };
+      }
+    } catch (err) {
+      console.error(`${p.id} lookup failed: ${err instanceof Error ? err.name : "error"}`);
+    }
+  }
+  return { train: null, configured: true };
+}

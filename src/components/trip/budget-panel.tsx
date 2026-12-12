@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Banknote, Bed, Bus, Car, Fuel, GlassWater, Landmark, Pencil, Plane, Plus, ShoppingBag, ShoppingBasket, Ticket, Trash2, Utensils, Wallet, type LucideIcon } from "lucide-react";
+import { ArrowDownUp, Banknote, Bed, Bus, Car, Fuel, GlassWater, Landmark, Plane, Plus, ShoppingBag, ShoppingBasket, Ticket, Trash2, Utensils, Wallet, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -10,8 +10,10 @@ import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "cn";
 import { api } from "@/lib/client/http";
-import { CURRENCIES, currencyFlag, fmtMoney, fmtShort } from "@/lib/format";
+import { fmtDayHead, fmtMoney, fmtShort } from "@/lib/format";
 import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABEL, type Expense, type ExpenseCategory } from "@/lib/trip/types";
+import { CostDialog, CurrencySelect } from "./money";
+import { planCosts } from "./reservations";
 import { newId, useTrip } from "./store";
 
 interface Fx {
@@ -37,29 +39,38 @@ const CATEGORY_ICON: Record<ExpenseCategory, LucideIcon> = {
   other: Banknote,
 };
 
-function CurrencySelect({ value, onChange, id, disabled, extra = [] }: { value: string; onChange: (v: string) => void; id?: string; disabled?: boolean; extra?: string[] }) {
-  // Rupees first, then the currencies this trip already uses, then the rest.
-  const items = [...new Set([CURRENCIES[0], value, ...extra, ...CURRENCIES])];
-  const label = (c: string) => (
-    <>
-      <span aria-hidden="true">{currencyFlag(c)}</span>
-      {c}
-    </>
-  );
-  return (
-    <Select value={value} onValueChange={(v) => v && onChange(String(v))} disabled={disabled}>
-      <SelectTrigger id={id} className="w-full" aria-label="Currency">
-        <SelectValue>{(v) => label(String(v ?? value))}</SelectValue>
-      </SelectTrigger>
-      <SelectContent className="max-h-80">
-        {items.map((c) => (
-          <SelectItem key={c} value={c}>
-            {label(c)}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
+type View = "all" | "day" | "category";
+const VIEWS: { id: View; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "day", label: "By day" },
+  { id: "category", label: "By category" },
+];
+type Sort = "newest" | "oldest" | "highest" | "lowest";
+const SORTS: { value: Sort; label: string }[] = [
+  { value: "newest", label: "Newest first" },
+  { value: "oldest", label: "Oldest first" },
+  { value: "highest", label: "Highest amount" },
+  { value: "lowest", label: "Lowest amount" },
+];
+
+/** One line of spending: an expense, or a cost entered on a booking or place (then `expense` is null and `id` is the block's). */
+interface Row {
+  key: string;
+  id: string;
+  description: string;
+  amount: number;
+  currency: string;
+  category: ExpenseCategory;
+  date: string | null;
+  paidBy: string | null;
+  expense: Expense | null;
+}
+interface Group {
+  key: string;
+  title: string | null;
+  icon: LucideIcon | null;
+  total: number;
+  rows: Row[];
 }
 
 export function BudgetPanel() {
@@ -70,10 +81,25 @@ export function BudgetPanel() {
   const isMember = useTrip((s) => !s.shareToken);
   const dispatch = useTrip((s) => s.dispatch);
   const [fx, setFx] = useState<Fx | null>(null);
+  const sections = useTrip((s) => s.sections);
+  const blocks = useTrip((s) => s.blocks);
+  const places = useTrip((s) => s.places);
   const [editing, setEditing] = useState<Expense | "new" | null>(null);
+  const [costOn, setCostOn] = useState<Row | null>(null);
   const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
+  const [view, setView] = useState<View>("all");
+  const [sort, setSort] = useState<Sort>("newest");
 
-  const foreign = expenses.some((e) => e.currency !== trip.currency);
+  /** Everything that counts towards the total: expenses, plus costs entered on bookings and places. */
+  const rows = useMemo<Row[]>(
+    () => [
+      ...expenses.map((e): Row => ({ ...e, key: e.id, expense: e })),
+      ...planCosts(sections, blocks, places).map((c): Row => ({ key: `plan:${c.blockId}`, id: c.blockId, description: c.description, amount: c.amount, currency: c.currency, category: c.category, date: c.date, paidBy: null, expense: null })),
+    ],
+    [expenses, sections, blocks, places],
+  );
+
+  const foreign = rows.some((e) => e.currency !== trip.currency);
   useEffect(() => {
     if (!foreign || !isMember) return;
     let live = true;
@@ -86,30 +112,54 @@ export function BudgetPanel() {
   }, [foreign, trip.currency, isMember]);
 
   /** Amount in the trip's currency, or null when no exchange rate is available. */
-  const convert = (e: Expense) => {
+  const convert = (e: { amount: number; currency: string }) => {
     if (e.currency === trip.currency) return e.amount;
     const rate = fx?.base === trip.currency ? fx.rates[e.currency] : undefined;
     return rate ? e.amount / rate : null;
   };
 
-  const { total, byCategory, unconverted } = useMemo(() => {
+  const { total, unconverted, groups } = useMemo(() => {
     let sum = 0;
     let missing = 0;
-    const cats = new Map<ExpenseCategory, number>();
-    for (const e of expenses) {
-      const v = convert(e);
-      if (v === null) {
-        missing++;
-        continue;
+    const value = new Map<string, number>();
+    for (const r of rows) {
+      const v = convert(r);
+      if (v === null) missing++;
+      else {
+        sum += v;
+        value.set(r.key, v);
       }
-      sum += v;
-      cats.set(e.category, (cats.get(e.category) ?? 0) + v);
     }
-    return { total: sum, byCategory: [...cats].sort((a, b) => b[1] - a[1]), unconverted: missing };
+    const worth = (r: Row) => value.get(r.key) ?? 0;
+    const byDate = (a: Row, b: Row) => ((a.date ?? "9") < (b.date ?? "9") ? -1 : (a.date ?? "9") > (b.date ?? "9") ? 1 : 0);
+    const order: Record<Sort, (a: Row, b: Row) => number> = {
+      newest: (a, b) => ((b.date ?? "") < (a.date ?? "") ? -1 : (b.date ?? "") > (a.date ?? "") ? 1 : 0),
+      oldest: byDate,
+      highest: (a, b) => worth(b) - worth(a),
+      lowest: (a, b) => worth(a) - worth(b),
+    };
+    const sum_ = (list: Row[]) => list.reduce((n, r) => n + worth(r), 0);
+    let out: Group[];
+    if (view === "all") {
+      out = rows.length ? [{ key: "all", title: null, icon: null, total: sum, rows: [...rows].sort(order[sort]) }] : [];
+    } else {
+      const keyOf = (r: Row) => (view === "day" ? (r.date ?? "") : r.category);
+      const map = new Map<string, Row[]>();
+      for (const r of rows) map.set(keyOf(r), [...(map.get(keyOf(r)) ?? []), r]);
+      out = [...map].map(([key, list]) => ({
+        key,
+        title: view === "day" ? (key ? fmtDayHead(key) : "No date") : EXPENSE_CATEGORY_LABEL[key as ExpenseCategory],
+        icon: view === "category" ? CATEGORY_ICON[key as ExpenseCategory] : null,
+        total: sum_(list),
+        rows: list.sort(view === "day" ? order.highest : order.oldest),
+      }));
+      // Days run in trip order with undated spending last; categories run from the biggest down.
+      out.sort((a, b) => (view === "day" ? ((a.key || "9") < (b.key || "9") ? -1 : 1) : b.total - a.total));
+    }
+    return { total: sum, unconverted: missing, groups: out };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expenses, fx, trip.currency]);
+  }, [rows, fx, trip.currency, view, sort]);
 
-  const sorted = useMemo(() => [...expenses].sort((a, b) => ((b.date ?? "") < (a.date ?? "") ? -1 : (b.date ?? "") > (a.date ?? "") ? 1 : 0)), [expenses]);
   const budget = trip.budgetAmount;
   const pct = budget ? Math.min(100, (total / budget) * 100) : 0;
   const over = budget !== null && total > budget;
@@ -185,25 +235,6 @@ export function BudgetPanel() {
         ) : null}
       </section>
 
-      {byCategory.length ? (
-        <section className="space-y-3">
-          <h2 className="font-heading text-[22px] font-bold tracking-tight">By category</h2>
-          <ul className="space-y-3.5 rounded-[22px] border bg-card p-4">
-            {byCategory.map(([cat, amount]) => (
-              <li key={cat} className="space-y-1.5">
-                <div className="flex justify-between gap-3 text-[15px] font-semibold">
-                  <span>{EXPENSE_CATEGORY_LABEL[cat]}</span>
-                  <span className="tabular-nums">{fmtMoney(amount, trip.currency)}</span>
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
-                  <div className="h-full rounded-full bg-primary" style={{ width: `${total ? (amount / total) * 100 : 0}%` }} />
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
       <section className="space-y-3">
         <div className="flex min-h-11 items-center justify-between gap-3">
           <h2 className="font-heading text-[22px] font-bold tracking-tight">Expenses</h2>
@@ -213,55 +244,133 @@ export function BudgetPanel() {
             </Button>
           ) : null}
         </div>
-        {sorted.length === 0 ? (
-          <p className="rounded-[22px] border border-dashed border-dash p-6 text-center text-[15px] text-muted-foreground">No expenses yet.</p>
+        {rows.length ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex gap-1 rounded-full bg-secondary p-1" role="tablist" aria-label="Group expenses">
+              {VIEWS.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === v.id}
+                  onClick={() => setView(v.id)}
+                  className={cn(
+                    "h-9 rounded-full px-3.5 text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+                    view === v.id ? "bg-card font-bold text-foreground shadow-sm" : "font-semibold text-muted-foreground",
+                  )}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+            {view === "all" ? (
+              <Select items={SORTS} value={sort} onValueChange={(v) => v && setSort(v as Sort)}>
+                <SelectTrigger className="h-11 w-auto gap-2 rounded-full pr-3 pl-3.5 text-sm font-semibold" aria-label="Sort expenses">
+                  <ArrowDownUp className="size-4 text-muted-foreground" />
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="end">
+                  {SORTS.map((o) => (
+                    <SelectItem key={o.value} value={o.value}>
+                      {o.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
+          </div>
+        ) : null}
+        {groups.length === 0 ? (
+          <p className="rounded-[22px] border border-dashed border-dash p-6 text-center text-[15px] text-muted-foreground">
+            No expenses yet. Costs you add to bookings and places on the plan show up here too.
+          </p>
         ) : (
-          <ul className="overflow-hidden rounded-[22px] border bg-card">
-            {sorted.map((e) => {
-              const converted = convert(e);
-              const Icon = CATEGORY_ICON[e.category];
-              return (
-                <li key={e.id} className="flex min-h-16 items-center gap-3 border-t border-border/70 py-2 pr-2 pl-3.5 first:border-t-0">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-primary-soft text-primary-strong" aria-hidden>
-                    <Icon className="size-5" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-base font-semibold">{e.description || EXPENSE_CATEGORY_LABEL[e.category]}</p>
-                    <p className="truncate text-[13.5px] text-muted-foreground">
-                      {[EXPENSE_CATEGORY_LABEL[e.category], e.date ? fmtShort(e.date) : null, memberName(e.paidBy) ? `paid by ${memberName(e.paidBy)}` : null]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
+          groups.map((g) => (
+            <div key={g.key} className="space-y-2">
+              {g.title ? (
+                <div className="space-y-1.5 px-1 pt-1.5">
+                  <div className="flex items-center gap-2 text-[15px] font-bold">
+                    {g.icon ? <g.icon className="size-[18px] text-primary-strong" /> : null}
+                    <h3 className="min-w-0 flex-1 truncate">{g.title}</h3>
+                    <span className="tabular-nums">{fmtMoney(g.total, trip.currency)}</span>
                   </div>
-                  <div className="shrink-0 text-right">
-                    <p className="text-base font-bold tabular-nums">{fmtMoney(e.amount, e.currency)}</p>
-                    {e.currency !== trip.currency && converted !== null ? (
-                      <p className="text-[13px] text-muted-foreground tabular-nums">≈ {fmtMoney(converted, trip.currency)}</p>
-                    ) : null}
+                  <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${total ? (g.total / total) * 100 : 0}%` }} />
                   </div>
-                  {canEdit ? (
-                    <>
-                      <Button variant="ghost" size="icon-sm" className="size-11 text-muted-foreground" aria-label={`Edit ${e.description || "expense"}`} onClick={() => setEditing(e)}>
-                        <Pencil />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        className="size-11 text-muted-foreground"
-                        aria-label={`Delete ${e.description || "expense"}`}
-                        onClick={() => dispatch([{ t: "expense.delete", id: e.id }])}
+                </div>
+              ) : null}
+              <ul className="overflow-hidden rounded-[22px] border bg-card">
+                {g.rows.map((e) => {
+                  const converted = convert(e);
+                  const Icon = CATEGORY_ICON[e.category];
+                  const label = e.description || EXPENSE_CATEGORY_LABEL[e.category];
+                  const Body = canEdit ? "button" : "div";
+                  return (
+                    <li key={e.key} className="flex min-h-16 items-center border-t border-border/70 pr-1 first:border-t-0">
+                      <Body
+                        {...(canEdit
+                          ? { type: "button" as const, "aria-label": `Edit ${label}`, onClick: () => (e.expense ? setEditing(e.expense) : setCostOn(e)) }
+                          : {})}
+                        className={cn(
+                          "flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-3.5 text-left outline-none",
+                          canEdit && "rounded-l-[22px] transition-colors hover:bg-secondary/60 focus-visible:bg-secondary/60",
+                          !canEdit && "pr-3",
+                        )}
                       >
-                        <Trash2 />
-                      </Button>
-                    </>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
+                        <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-primary-soft text-primary-strong" aria-hidden>
+                          <Icon className="size-5" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="line-clamp-2 text-base leading-snug font-semibold break-words">{label}</span>
+                          <span className="block text-[13.5px] text-muted-foreground">
+                            {[
+                              view === "category" ? null : EXPENSE_CATEGORY_LABEL[e.category],
+                              view === "day" ? null : e.date ? fmtShort(e.date) : null,
+                              memberName(e.paidBy) ? `paid by ${memberName(e.paidBy)}` : null,
+                              e.expense ? null : "from the plan",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-right">
+                          <span className="block text-base font-bold tabular-nums">{fmtMoney(e.amount, e.currency)}</span>
+                          {e.currency !== trip.currency && converted !== null ? (
+                            <span className="block text-[13px] text-muted-foreground tabular-nums">≈ {fmtMoney(converted, trip.currency)}</span>
+                          ) : null}
+                        </span>
+                      </Body>
+                      {canEdit ? (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          className="size-11 shrink-0 text-muted-foreground"
+                          aria-label={`Delete ${label}`}
+                          onClick={() =>
+                            dispatch([e.expense ? { t: "expense.delete", id: e.id } : { t: "block.update", id: e.id, patch: { data: { cost: null } } }])
+                          }
+                        >
+                          <Trash2 />
+                        </Button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))
         )}
       </section>
 
+      {costOn ? (
+        <CostDialog
+          title={costOn.description}
+          cost={{ amount: costOn.amount, currency: costOn.currency }}
+          tripCurrency={trip.currency}
+          onSave={(cost) => dispatch([{ t: "block.update", id: costOn.id, patch: { data: { cost } } }])}
+          onClose={() => setCostOn(null)}
+        />
+      ) : null}
       {editing ? <ExpenseDialog expense={editing === "new" ? null : editing} onClose={() => setEditing(null)} /> : null}
     </div>
   );

@@ -1,21 +1,66 @@
-import { BedDouble, Bus, Car, Plane, Sailboat, Ship, TrainFront, type LucideIcon } from "lucide-react";
-import { fmtDateTime, fmtShort, fmtTime } from "@/lib/format";
-import { RESERVATION_TYPES, type Block, type FlightData, type LodgingData, type RentalCarData, type ReservationType, type Section, type TransitData } from "@/lib/trip/types";
+import { BedDouble, Bus, Car, Plane, Sailboat, Ship, TrainFront, Utensils, type LucideIcon } from "lucide-react";
+import { fmtDateTime, fmtMoney, fmtShort, fmtTime } from "@/lib/format";
+import {
+  RESERVATION_TYPES,
+  type Block,
+  type Cost,
+  type ExpenseCategory,
+  type FlightData,
+  type LodgingData,
+  type PlaceData,
+  type PlaceInfo,
+  type RentalCarData,
+  type ReservationType,
+  type RestaurantData,
+  type Section,
+  type TransitData,
+} from "@/lib/trip/types";
 
 export const RESERVATION_META: Record<ReservationType, { label: string; icon: LucideIcon }> = {
   flight: { label: "Flight", icon: Plane },
   lodging: { label: "Lodging", icon: BedDouble },
-  rentalCar: { label: "Rental car", icon: Car },
   train: { label: "Train", icon: TrainFront },
+  restaurant: { label: "Restaurant", icon: Utensils },
+  rentalCar: { label: "Rental car", icon: Car },
   bus: { label: "Bus", icon: Bus },
   ferry: { label: "Ferry", icon: Ship },
   cruise: { label: "Cruise", icon: Sailboat },
 };
 
+export const isReservation = (type: string): type is ReservationType => (RESERVATION_TYPES as readonly string[]).includes(type);
+
+/** A cost stored on a place or booking, if it is a usable one. */
+export function costOf(block: Block): Cost | null {
+  const c = block.data.cost as Cost | null | undefined;
+  return c && typeof c.amount === "number" && Number.isFinite(c.amount) && typeof c.currency === "string" ? c : null;
+}
+
+interface Summary {
+  title: string;
+  lines: string[];
+  confirmation?: string;
+  notes?: string;
+}
+
 /** Title and detail lines for a reservation card. */
-export function summarize(block: Block): { title: string; lines: string[]; confirmation?: string; notes?: string } {
+export function summarize(block: Block): Summary {
+  const s = summarizeBase(block);
+  const cost = costOf(block);
+  return cost ? { ...s, lines: [...s.lines, `Cost ${fmtMoney(cost.amount, cost.currency)}`] } : s;
+}
+
+function summarizeBase(block: Block): Summary {
   const type = block.type as ReservationType;
   const label = RESERVATION_META[type].label;
+  if (type === "restaurant") {
+    const d = block.data as RestaurantData;
+    return {
+      title: d.name || label,
+      lines: [[d.at ? fmtDateTime(d.at) : "", d.partySize ? `Table for ${d.partySize}` : ""].filter(Boolean).join(" · "), d.address ?? ""].filter(Boolean),
+      confirmation: d.confirmation,
+      notes: d.notes,
+    };
+  }
   if (type === "flight") {
     const d = block.data as FlightData;
     const route = d.from && d.to ? `${d.from.iata} → ${d.to.iata}` : d.from ? `From ${d.from.iata}` : d.to ? `To ${d.to.iata}` : "";
@@ -70,7 +115,6 @@ export interface DayBooking {
   sort: string;
 }
 
-const isReservation = (type: string): type is ReservationType => (RESERVATION_TYPES as readonly string[]).includes(type);
 const dayOf = (v: string | null | undefined) => (v ? v.slice(0, 10) : null);
 const timeOf = (v: string | null | undefined) => (v && v.length > 10 ? v.slice(11, 16) : "");
 
@@ -121,6 +165,10 @@ export function bookingsByDay(sections: Section[], blocks: Block[]): Record<stri
         else if (date === d.checkOut) add(block, date, "out", title, "Check out", "00:01");
         else add(block, date, "stay", title, "Staying", "00:03");
       }
+    } else if (block.type === "restaurant") {
+      const d = block.data as RestaurantData;
+      const at = timeOf(d.at);
+      add(block, dayOf(d.at), "at", d.name || label, at ? fmtTime(at) : "Table booked", at);
     } else if (block.type === "rentalCar") {
       const d = block.data as RentalCarData;
       const title = d.company || label;
@@ -135,5 +183,50 @@ export function bookingsByDay(sections: Section[], blocks: Block[]): Record<stri
     }
   }
   for (const list of Object.values(out)) list.sort((a, b) => (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0));
+  return out;
+}
+
+// ---------------------------------------------------------------- costs
+
+const COST_CATEGORY: Record<ReservationType, ExpenseCategory> = {
+  flight: "flights",
+  lodging: "lodging",
+  train: "transit",
+  restaurant: "food",
+  rentalCar: "carRental",
+  bus: "transit",
+  ferry: "transit",
+  cruise: "transit",
+};
+
+/** A cost entered on the plan (a booking or a place), shaped like an expense so the budget can list it. */
+export interface PlanCost {
+  /** The block the cost lives on. */
+  blockId: string;
+  description: string;
+  amount: number;
+  currency: string;
+  category: ExpenseCategory;
+  date: string | null;
+}
+
+/** Every cost entered on bookings and places, with the day it falls on. */
+export function planCosts(sections: Section[], blocks: Block[], places: Record<string, PlaceInfo>): PlanCost[] {
+  const dateOfSection = new Map(sections.map((s) => [s.id, s.kind === "day" ? s.date : null]));
+  const out: PlanCost[] = [];
+  for (const block of blocks) {
+    const cost = costOf(block);
+    if (!cost) continue;
+    const sectionDate = dateOfSection.get(block.sectionId) ?? null;
+    if (block.type === "place") {
+      const d = block.data as PlaceData;
+      const name = (d.placeId ? places[d.placeId]?.name : null) ?? d.custom?.name ?? "Place";
+      out.push({ blockId: block.id, description: name, ...cost, category: "sightseeing", date: sectionDate });
+    } else if (isReservation(block.type)) {
+      const d = block.data as FlightData & LodgingData & RentalCarData & RestaurantData;
+      const date = dayOf(d.departAt) ?? d.checkIn ?? dayOf(d.pickUpAt) ?? dayOf(d.at) ?? sectionDate;
+      out.push({ blockId: block.id, description: summarizeBase(block).title, ...cost, category: COST_CATEGORY[block.type], date });
+    }
+  }
   return out;
 }

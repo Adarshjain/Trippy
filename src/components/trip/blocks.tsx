@@ -6,11 +6,14 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   AlertTriangle,
   ArrowRightLeft,
+  Banknote,
   Bike,
   Car,
   Check,
+  CheckCircle2,
   ChevronDown,
   Clock,
+  CornerUpRight,
   Footprints,
   GripVertical,
   ListChecks,
@@ -40,15 +43,16 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { fmtDay, fmtTimeRange } from "@/lib/format";
+import { fmtDay, fmtMoney, fmtTimeRange } from "@/lib/format";
 import { formatDistance, formatDuration } from "@/lib/geo";
-import { hoursWarning } from "@/lib/trip/hours";
+import { hoursWarning, weekdayOf } from "@/lib/trip/hours";
 import { blocksOf, positionAtEnd, sortedSections } from "@/lib/trip/ops";
-import type { Block, ChecklistData, ChecklistItem, NoteData, PlaceData, ReservationType, RichDoc, Section, TravelMode } from "@/lib/trip/types";
+import type { Block, ChecklistData, ChecklistItem, HeadingData, NoteData, PlaceData, ReservationType, RichDoc, Section, TravelMode } from "@/lib/trip/types";
 import { Attachments } from "./attachments";
 import { canEditBlock, locate, useRoutes, type Leg } from "./derived";
+import { CostDialog } from "./money";
 import { ReservationDialog } from "./reservation-dialog";
-import { RESERVATION_META, summarize, type DayBooking } from "./reservations";
+import { costOf, RESERVATION_META, summarize, type DayBooking } from "./reservations";
 import { RichText } from "./rich-text";
 import { newId, useTrip, useTripStore } from "./store";
 
@@ -56,15 +60,27 @@ export const sectionLabel = (s: Section) => (s.kind === "day" && s.date ? `${fmt
 
 const MODE_ICON: Record<TravelMode, typeof Car> = { drive: Car, walk: Footprints, bicycle: Bike, transit: TrainFront };
 
-function LegChip({ leg, mode }: { leg: Leg; mode: TravelMode }) {
+/** The trip between two stops: how long, how far, and a link to the turn-by-turn directions. */
+export function LegChip({ leg, mode, href, label }: { leg: Leg; mode: TravelMode; href?: string | null; label?: string }) {
   const Icon = MODE_ICON[mode];
   return (
-    <div className="flex h-[26px] items-center gap-2 pl-[27px] text-[12.5px] text-muted-foreground" aria-label="Travel from the previous stop">
+    <div className="flex h-[26px] items-center gap-2 pl-[27px] text-[12.5px] text-muted-foreground" aria-label={label ?? "Travel from the previous stop"}>
       <span className="h-[22px] border-l-2 border-dotted border-l-(--dotted)" />
       <Icon className="size-3.5" />
-      <span>
+      <span className="min-w-0 truncate">
+        {label ? `${label} · ` : ""}
         {formatDuration(leg.durationSeconds)} · {formatDistance(leg.distanceMeters)}
       </span>
+      {href ? (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="relative inline-flex shrink-0 items-center gap-1 rounded-sm font-semibold text-primary-strong outline-none before:absolute before:-inset-x-2 before:-inset-y-2.5 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <CornerUpRight className="size-3.5" /> Directions
+        </a>
+      ) : null}
     </div>
   );
 }
@@ -97,8 +113,13 @@ export const BlockCard = memo(function BlockCard({ block, section, number }: Car
   const editable = useTrip((s) => canEditBlock(s, block));
   const canEditTrip = useTrip((s) => s.canEdit);
   const selected = useTrip((s) => s.selectedBlockId === block.id);
-  const leg = useRoutes()[section.id]?.legTo[block.id];
+  const route = useRoutes()[section.id];
+  const leg = route?.legTo[block.id];
+  const tripCurrency = useTrip((s) => s.trip.currency);
   const [noteOpen, setNoteOpen] = useState(false);
+  const [costOpen, setCostOpen] = useState(false);
+  const cost = costOf(block);
+  const visited = block.data.visited === true;
   const isPlace = block.type === "place";
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: block.id,
@@ -124,6 +145,16 @@ export const BlockCard = memo(function BlockCard({ block, section, number }: Car
           <DropdownMenuItem onClick={() => setNoteOpen(true)}>
             <StickyNote /> Add a note
           </DropdownMenuItem>
+        ) : null}
+        {isPlace && canEditTrip ? (
+          <>
+            <DropdownMenuItem onClick={() => setCostOpen(true)}>
+              <Banknote /> {cost ? "Change cost" : "Add cost"}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => patch({ visited: visited ? null : true })}>
+              <CheckCircle2 /> {visited ? "Mark as not visited" : "Mark as visited"}
+            </DropdownMenuItem>
+          </>
         ) : null}
         {canEditTrip ? (
           <>
@@ -177,7 +208,14 @@ export const BlockCard = memo(function BlockCard({ block, section, number }: Car
       className={cn("scroll-mt-20", !leg && "border-t border-border/70 first:border-t-0", isDragging && "opacity-40")}
       data-block={block.id}
     >
-      {leg ? <LegChip leg={leg} mode={section.travelMode} /> : null}
+      {leg ? (
+        <LegChip
+          leg={leg}
+          mode={section.travelMode}
+          href={route?.linkTo[block.id]}
+          label={route?.start && route.firstStopId === block.id ? `From ${route.start.name}` : undefined}
+        />
+      ) : null}
       <div className={cn("text-card-foreground transition-colors", selected ? "bg-primary-soft/45" : suggested && "bg-sun-soft/45")}>
         {isPlace ? (
           <PlaceBlock {...shared} number={number ?? 0} selected={selected} noteOpen={noteOpen} />
@@ -185,10 +223,15 @@ export const BlockCard = memo(function BlockCard({ block, section, number }: Car
           <NoteBlock {...shared} />
         ) : block.type === "checklist" ? (
           <ChecklistBlock {...shared} />
+        ) : block.type === "heading" ? (
+          <HeadingBlock {...shared} />
         ) : (
           <ReservationBlock {...shared} />
         )}
       </div>
+      {costOpen ? (
+        <CostDialog title={locate(block, store.getState().places).name} cost={cost} tripCurrency={tripCurrency} onSave={(c) => patch({ cost: c })} onClose={() => setCostOpen(false)} />
+      ) : null}
     </li>
   );
 });
@@ -232,7 +275,10 @@ function PlaceThumb({ src, onSelect }: { src: string | null; onSelect: () => voi
       tabIndex={-1}
       aria-hidden="true"
       onClick={onSelect}
-      className="grid size-13 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-soft text-primary-strong"
+      className={cn(
+        "grid size-13 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-soft text-primary-strong",
+        src && failed !== src && "h-[72px] w-24 group-data-[compact]/plan:size-13",
+      )}
     >
       {src && failed !== src ? (
         // eslint-disable-next-line @next/next/no-img-element
@@ -262,10 +308,15 @@ function PlaceBlock({
   const loc = locate(block, places);
   const warning = section.kind === "day" ? hoursWarning(loc.place?.details?.periods, section.date, data.startTime, data.endTime) : null;
   const time = fmtTimeRange(data.startTime, data.endTime);
+  const cost = costOf(block);
+  const visited = data.visited === true;
+  // Google lists Monday first; our weekday numbers start on Sunday.
+  const hoursLine = section.kind === "day" && section.date ? loc.place?.details?.weekdayText?.[(weekdayOf(section.date) + 6) % 7] : undefined;
+  const hours = hoursLine ? hoursLine.slice(hoursLine.indexOf(":") + 1).trim() : "";
   const ref = loc.place?.details?.photos?.[0]?.ref;
   const photo =
     ref && data.placeId
-      ? `/api/places/photo?${new URLSearchParams({ trip: tripId, place: data.placeId, ref, w: "160", ...(shareToken ? { share: shareToken } : {}) })}`
+      ? `/api/places/photo?${new URLSearchParams({ trip: tripId, place: data.placeId, ref, w: "320", ...(shareToken ? { share: shareToken } : {}) })}`
       : null;
 
   return (
@@ -277,9 +328,13 @@ function PlaceBlock({
           <button
             type="button"
             onClick={() => select(block.id)}
-            className="block w-full truncate rounded-sm text-left text-base leading-[22px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className={cn(
+              "flex w-full items-center gap-1.5 rounded-sm text-left text-base leading-[22px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              visited && "text-muted-foreground",
+            )}
           >
-            {loc.name}
+            {visited ? <CheckCircle2 className="size-4 shrink-0 text-primary-strong" aria-label="Visited" /> : null}
+            <span className="truncate">{loc.name}</span>
           </button>
           <div className="flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-muted-foreground">
             {editable ? (
@@ -297,8 +352,14 @@ function PlaceBlock({
                 {warning.kind === "closedDay" ? "Closed this day" : "Closed then"}
               </span>
             ) : null}
+            {cost ? <span className="shrink-0 rounded-full bg-secondary px-1.5 font-semibold text-foreground tabular-nums">{fmtMoney(cost.amount, cost.currency)}</span> : null}
             {loc.address ? <span className="truncate">{loc.address}</span> : loc.lat === null ? <span className="truncate">Not on the map</span> : null}
           </div>
+          {hours ? (
+            <p className="truncate text-[13px] leading-5 text-muted-foreground group-data-[compact]/plan:hidden">
+              {/^(closed|open 24 hours)$/i.test(hours) ? hours : `Open ${hours}`}
+            </p>
+          ) : null}
           {data.note || (editable && noteOpen) ? (
             <RichText
               doc={data.note}
@@ -399,6 +460,26 @@ function NoteBlock({ block, editable, patch, controls }: InnerProps) {
         {controls}
       </div>
     </>
+  );
+}
+
+/** A bold line that splits a long day or list into parts: "Morning", "Old town". */
+function HeadingBlock({ block, editable, patch, controls }: InnerProps) {
+  const data = block.data as HeadingData;
+  return (
+    <div className={cn("flex items-center gap-2 bg-secondary/50 py-1 pl-3.5", controls ? "pr-1" : "pr-3.5")}>
+      <input
+        id={`heading-${block.id}`}
+        value={data.text ?? ""}
+        onChange={(e) => patch({ text: e.target.value }, "text")}
+        readOnly={!editable}
+        placeholder="Subheading"
+        aria-label="Subheading"
+        maxLength={200}
+        className="h-10 min-w-0 flex-1 truncate rounded-md bg-transparent font-heading text-[17px] font-bold tracking-tight outline-none placeholder:text-muted-foreground/70 focus-visible:ring-3 focus-visible:ring-ring/40"
+      />
+      {controls}
+    </div>
   );
 }
 

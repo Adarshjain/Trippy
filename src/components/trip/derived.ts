@@ -3,7 +3,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/client/http";
 import { blocksOf, sortedSections } from "@/lib/trip/ops";
-import type { Block, PlaceData, PlaceInfo, Section, TravelMode } from "@/lib/trip/types";
+import type { Point } from "@/lib/geo";
+import type { Block, LodgingData, PlaceData, PlaceInfo, Section, TravelMode } from "@/lib/trip/types";
 import { useTrip, type TripState } from "./store";
 
 export interface Located {
@@ -80,6 +81,44 @@ export function useMarkers(views: SectionView[]): Marker[] {
   }, [views, places]);
 }
 
+// ---------------------------------------------------------------- stays
+
+/** A hotel or other stay that has a spot on the map. */
+export interface Stay {
+  blockId: string;
+  name: string;
+  lat: number;
+  lng: number;
+  checkIn: string | null;
+  checkOut: string | null;
+}
+
+export function useStays(): Stay[] {
+  const blocks = useTrip((s) => s.blocks);
+  const places = useTrip((s) => s.places);
+  return useMemo(
+    () =>
+      blocks.flatMap((b): Stay[] => {
+        if (b.type !== "lodging") return [];
+        const d = b.data as LodgingData;
+        const p = d.placeId ? places[d.placeId] : null;
+        if (!p || p.lat === null || p.lng === null) return [];
+        return [{ blockId: b.id, name: d.name || p.name, lat: p.lat, lng: p.lng, checkIn: d.checkIn ?? null, checkOut: d.checkOut ?? null }];
+      }),
+    [blocks, places],
+  );
+}
+
+/** Where a day starts from (the stay you woke up in) and where it ends (the stay you sleep in that night). */
+export function staysForDay(stays: Stay[], date: string | null): { start: Stay | null; end: Stay | null } {
+  if (!date) return { start: null, end: null };
+  const dated = stays.filter((s): s is Stay & { checkIn: string; checkOut: string } => Boolean(s.checkIn && s.checkOut));
+  return {
+    start: dated.find((s) => s.checkIn < date && date <= s.checkOut) ?? null,
+    end: dated.find((s) => s.checkIn <= date && date < s.checkOut) ?? null,
+  };
+}
+
 // ---------------------------------------------------------------- routes
 
 export interface Leg {
@@ -90,17 +129,45 @@ export interface Leg {
 export interface SectionRoute {
   /** Leg that arrives at a block, by that block's id. */
   legTo: Record<string, Leg>;
+  /** Google Maps directions for that same leg, by block id. */
+  linkTo: Record<string, string>;
+  /** The first stop of the day, which the leg from the starting stay arrives at. */
+  firstStopId: string | null;
   legs: Leg[];
+  /** Every point the day passes through, in order: the stay it starts from, the stops, the stay it ends at. */
+  points: Point[];
+  start: Stay | null;
+  end: Stay | null;
+  /** The last leg, from the final stop to where the night is spent. */
+  endLeg: Leg | null;
+  endLink: string | null;
+  totalSeconds: number;
+  totalMeters: number;
   mode: TravelMode;
   color: string;
 }
 export const RoutesContext = createContext<Record<string, SectionRoute>>({});
 export const useRoutes = () => useContext(RoutesContext);
 
+const GOOGLE_MODE: Record<TravelMode, string> = { drive: "driving", walk: "walking", bicycle: "bicycling", transit: "transit" };
+const coord = (p: Point) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
+
+/** A Google Maps directions link through the given points (Google accepts up to 9 stops in between). */
+export function directionsUrl(points: Point[], mode: TravelMode): string | null {
+  if (points.length < 2) return null;
+  const params = new URLSearchParams({ api: "1", origin: coord(points[0]), destination: coord(points[points.length - 1]), travelmode: GOOGLE_MODE[mode] });
+  const between = points.slice(1, -1).slice(0, 9);
+  if (between.length) params.set("waypoints", between.map(coord).join("|"));
+  return `https://www.google.com/maps/dir/?${params}`;
+}
+
 const routeCache = new Map<string, Leg[] | null>();
 
-/** Travel legs for every day section with two or more located stops. Fetched lazily and cached per stop sequence. */
-export function useSectionRoutes(views: SectionView[], markers: Marker[]): Record<string, SectionRoute> {
+/**
+ * Travel legs for every day with stops on the map. A day starts from the stay you woke up in and ends at the one
+ * you sleep in, when those are known. Fetched lazily and cached per sequence of points.
+ */
+export function useSectionRoutes(views: SectionView[], markers: Marker[], stays: Stay[]): Record<string, SectionRoute> {
   const tripId = useTrip((s) => s.trip.id);
   const shareToken = useTrip((s) => s.shareToken);
   const [, bump] = useState(0);
@@ -109,14 +176,16 @@ export function useSectionRoutes(views: SectionView[], markers: Marker[]): Recor
   const wanted = useMemo(() => {
     const bySection = new Map<string, Marker[]>();
     for (const m of markers) bySection.set(m.sectionId, [...(bySection.get(m.sectionId) ?? []), m]);
-    return views
-      .filter((v) => v.section.kind === "day" && (bySection.get(v.section.id)?.length ?? 0) >= 2)
-      .map((v) => {
-        const stops = bySection.get(v.section.id)!.slice(0, 25);
-        const key = `${v.section.travelMode}|${stops.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join(";")}`;
-        return { section: v.section, stops, key };
-      });
-  }, [views, markers]);
+    return views.flatMap((v) => {
+      const stops = (bySection.get(v.section.id) ?? []).slice(0, 23);
+      if (v.section.kind !== "day" || !stops.length) return [];
+      const { start, end } = staysForDay(stays, v.section.date);
+      const points: Point[] = [...(start ? [start] : []), ...stops, ...(end ? [end] : [])].map((p) => ({ lat: p.lat, lng: p.lng }));
+      if (points.length < 2) return [];
+      const key = `${v.section.travelMode}|${points.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join(";")}`;
+      return [{ section: v.section, stops, start, end, points, key }];
+    });
+  }, [views, markers, stays]);
 
   useEffect(() => {
     const missing = wanted.filter((w) => !routeCache.has(w.key) && !pending.current.has(w.key));
@@ -126,7 +195,7 @@ export function useSectionRoutes(views: SectionView[], markers: Marker[]): Recor
       for (const w of missing) {
         pending.current.add(w.key);
         api<{ legs: Leg[] | null }>(`/api/trips/${tripId}/route${shareToken ? `?share=${encodeURIComponent(shareToken)}` : ""}`, {
-          body: { points: w.stops.map((s) => ({ lat: s.lat, lng: s.lng })), mode: w.section.travelMode },
+          body: { points: w.points, mode: w.section.travelMode },
         })
           .then((r) => routeCache.set(w.key, r.legs))
           .catch(() => routeCache.set(w.key, null))
@@ -142,10 +211,33 @@ export function useSectionRoutes(views: SectionView[], markers: Marker[]): Recor
   const result: Record<string, SectionRoute> = {};
   for (const w of wanted) {
     const legs = routeCache.get(w.key);
-    if (!legs || legs.length !== w.stops.length - 1) continue;
+    if (!legs || legs.length !== w.points.length - 1) continue;
+    const mode = w.section.travelMode;
+    const offset = w.start ? 1 : 0;
     const legTo: Record<string, Leg> = {};
-    legs.forEach((leg, i) => (legTo[w.stops[i + 1].blockId] = leg));
-    result[w.section.id] = { legTo, legs, mode: w.section.travelMode, color: w.section.color };
+    const linkTo: Record<string, string> = {};
+    w.stops.forEach((stop, i) => {
+      const at = i + offset;
+      if (at === 0) return;
+      legTo[stop.blockId] = legs[at - 1];
+      const link = directionsUrl([w.points[at - 1], w.points[at]], mode);
+      if (link) linkTo[stop.blockId] = link;
+    });
+    result[w.section.id] = {
+      legTo,
+      linkTo,
+      firstStopId: w.stops[0]?.blockId ?? null,
+      legs,
+      points: w.points,
+      start: w.start,
+      end: w.end,
+      endLeg: w.end ? legs[legs.length - 1] : null,
+      endLink: w.end ? directionsUrl(w.points.slice(-2), mode) : null,
+      totalSeconds: legs.reduce((n, l) => n + l.durationSeconds, 0),
+      totalMeters: legs.reduce((n, l) => n + l.distanceMeters, 0),
+      mode,
+      color: w.section.color,
+    };
   }
   return result;
 }

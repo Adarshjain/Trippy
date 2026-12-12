@@ -67,7 +67,7 @@ export function placeIdsOf(blockRows: { type: string; data: Record<string, unkno
   const ids: string[] = [];
   for (const b of blockRows) {
     const id = b.data?.placeId;
-    if ((b.type === "place" || b.type === "lodging") && typeof id === "string" && id) ids.push(id);
+    if ((b.type === "place" || b.type === "lodging" || b.type === "restaurant") && typeof id === "string" && id) ids.push(id);
   }
   return ids;
 }

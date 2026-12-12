@@ -28,7 +28,16 @@ const toInfo = (r: Row): PlaceInfo => ({
   lng: r.lng,
   details: (r.details as PlaceDetails | null) ?? null,
 });
-const isFresh = (r: Row) => r.fetchedAt !== null && Date.now() - r.fetchedAt.getTime() < FRESH_MS;
+/** A place saved without photos is looked up again much sooner: usually the photos were just unavailable that day. */
+const NO_PHOTO_FRESH_MS = 3 * 24 * 60 * 60 * 1000;
+/** Until this moment the Google project had no billing, so Google sent no photos at all. Anything saved without photos before it is looked up again. */
+const PHOTOS_SINCE = Date.parse("2026-12-12T13:30:00Z");
+const isFresh = (r: Row) => {
+  if (r.fetchedAt === null) return false;
+  const hasPhotos = ((r.details as PlaceDetails | null)?.photos?.length ?? 0) > 0;
+  if (!hasPhotos && r.fetchedAt.getTime() < PHOTOS_SINCE) return false;
+  return Date.now() - r.fetchedAt.getTime() < (hasPhotos ? FRESH_MS : NO_PHOTO_FRESH_MS);
+};
 
 export async function savePlace(rec: PlaceRecord, opts: { fetched: boolean }) {
   const db = await getDb();

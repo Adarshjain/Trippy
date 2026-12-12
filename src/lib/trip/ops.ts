@@ -295,3 +295,47 @@ export function setDatesOps(
   }
   return ops;
 }
+
+const shiftDate = (date: string, days: number) => format(addDays(parseISO(date), days), "yyyy-MM-dd");
+
+/**
+ * Adds an empty day right after `afterDate`. Later days keep what is planned on them and move one day on,
+ * and the trip ends a day later. Bookings keep their own dates.
+ */
+export function insertDayOps(doc: TripDoc, afterDate: string, newId: () => string): Op[] {
+  const days = doc.sections.filter((s): s is Section & { date: string } => s.kind === "day" && Boolean(s.date));
+  if (!days.some((s) => s.date === afterDate)) return [];
+  // The last day moves first, so no two days ever share a date along the way.
+  const later = days.filter((s) => s.date > afterDate).sort((a, b) => (a.date < b.date ? 1 : -1));
+  const ops: Op[] = later.map((s) => ({ t: "section.update", id: s.id, patch: { date: shiftDate(s.date, 1) } }));
+  ops.push({
+    t: "section.create",
+    section: {
+      id: newId(),
+      kind: "day",
+      title: "",
+      date: shiftDate(afterDate, 1),
+      position: positionAtEnd(doc.sections),
+      note: null,
+      color: SECTION_COLORS[days.length % SECTION_COLORS.length],
+      travelMode: "drive",
+    },
+  });
+  if (doc.trip.endDate) ops.push({ t: "trip.update", patch: { endDate: shiftDate(doc.trip.endDate, 1) } });
+  return ops;
+}
+
+/**
+ * Removes a day and everything planned on it. Later days move one day back and the trip ends a day earlier.
+ * The only day of a trip can't be removed this way.
+ */
+export function deleteDayOps(doc: TripDoc, sectionId: string): Op[] {
+  const days = doc.sections.filter((s): s is Section & { date: string } => s.kind === "day" && Boolean(s.date));
+  const target = days.find((s) => s.id === sectionId);
+  if (!target || days.length < 2) return [];
+  const later = days.filter((s) => s.date > target.date).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const ops: Op[] = [{ t: "section.delete", id: target.id }];
+  for (const s of later) ops.push({ t: "section.update", id: s.id, patch: { date: shiftDate(s.date, -1) } });
+  if (doc.trip.endDate) ops.push({ t: "trip.update", patch: { endDate: shiftDate(doc.trip.endDate, -1) } });
+  return ops;
+}

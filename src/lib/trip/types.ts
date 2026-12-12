@@ -49,9 +49,9 @@ export interface Section {
   travelMode: TravelMode;
 }
 
-export const RESERVATION_TYPES = ["flight", "lodging", "rentalCar", "train", "bus", "ferry", "cruise"] as const;
+export const RESERVATION_TYPES = ["flight", "lodging", "train", "restaurant", "rentalCar", "bus", "ferry", "cruise"] as const;
 export type ReservationType = (typeof RESERVATION_TYPES)[number];
-export const BLOCK_TYPES = ["place", "note", "checklist", ...RESERVATION_TYPES] as const;
+export const BLOCK_TYPES = ["place", "note", "checklist", "heading", ...RESERVATION_TYPES] as const;
 export type BlockType = (typeof BLOCK_TYPES)[number];
 
 export interface Block {
@@ -70,6 +70,11 @@ export interface CustomPlace {
   lat?: number;
   lng?: number;
 }
+/** What something on the plan costs. Counted in the budget alongside the expenses. */
+export interface Cost {
+  amount: number;
+  currency: string;
+}
 export interface PlaceData {
   placeId?: string | null;
   custom?: CustomPlace | null;
@@ -77,9 +82,15 @@ export interface PlaceData {
   startTime?: string | null; // HH:mm
   endTime?: string | null;
   suggested?: boolean;
+  visited?: boolean;
+  cost?: Cost | null;
 }
 export interface NoteData {
   doc?: RichDoc | null;
+}
+/** A subheading inside a day or list: "Morning", "Old town". */
+export interface HeadingData {
+  text?: string;
 }
 export interface ChecklistItem {
   id: string;
@@ -107,15 +118,28 @@ export interface FlightData {
   arriveAt?: string | null;
   confirmation?: string;
   notes?: string;
+  cost?: Cost | null;
 }
 export interface LodgingData {
   name?: string;
+  /** Set when the hotel was picked from the place search; gives it a spot on the map and in the day's route. */
   placeId?: string | null;
   address?: string;
   checkIn?: string | null; // YYYY-MM-DD
   checkOut?: string | null;
   confirmation?: string;
   notes?: string;
+  cost?: Cost | null;
+}
+export interface RestaurantData {
+  name?: string;
+  placeId?: string | null;
+  address?: string;
+  at?: string | null; // local "YYYY-MM-DDTHH:mm"
+  partySize?: string;
+  confirmation?: string;
+  notes?: string;
+  cost?: Cost | null;
 }
 export interface RentalCarData {
   company?: string;
@@ -125,6 +149,7 @@ export interface RentalCarData {
   dropOffAt?: string | null;
   confirmation?: string;
   notes?: string;
+  cost?: Cost | null;
 }
 /** train, bus, ferry and cruise share one shape. */
 export interface TransitData {
@@ -136,6 +161,7 @@ export interface TransitData {
   arriveAt?: string | null;
   confirmation?: string;
   notes?: string;
+  cost?: Cost | null;
 }
 
 export const EXPENSE_CATEGORIES = [
