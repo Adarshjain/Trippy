@@ -141,12 +141,12 @@ export function PlaceSearch({
             key={s.placeId}
             value={s.placeId}
             onSelect={() => pick(s)}
-            className="flex cursor-default items-start gap-2.5 rounded-lg px-2.5 py-2 text-sm outline-none data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground"
+            className="flex min-h-11 cursor-default items-start gap-2.5 rounded-[10px] px-3 py-2.5 text-base outline-none md:min-h-0 md:px-2.5 md:py-2 md:text-sm data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground"
           >
             <MapPin className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
             <span className="min-w-0">
               <span className="block truncate font-medium">{s.primary}</span>
-              {s.secondary ? <span className="block truncate text-xs text-muted-foreground">{s.secondary}</span> : null}
+              {s.secondary ? <span className="block truncate text-[13px] text-muted-foreground md:text-xs">{s.secondary}</span> : null}
             </span>
           </CommandPrimitive.Item>
         ))}
@@ -159,7 +159,7 @@ export function PlaceSearch({
             onPick({ customName: typed });
             reset();
           }}
-          className="flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm outline-none data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground"
+          className="flex min-h-11 cursor-default items-center gap-2.5 rounded-[10px] px-3 py-2.5 text-base outline-none md:min-h-0 md:px-2.5 md:py-2 md:text-sm data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground"
         >
           <PenLine className="size-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0 truncate">

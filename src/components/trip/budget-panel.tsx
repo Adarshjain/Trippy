@@ -10,7 +10,7 @@ import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "cn";
 import { api } from "@/lib/client/http";
-import { CURRENCIES, fmtMoney, fmtShort } from "@/lib/format";
+import { CURRENCIES, currencyFlag, fmtMoney, fmtShort } from "@/lib/format";
 import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABEL, type Expense, type ExpenseCategory } from "@/lib/trip/types";
 import { newId, useTrip } from "./store";
 
@@ -38,16 +38,23 @@ const CATEGORY_ICON: Record<ExpenseCategory, LucideIcon> = {
 };
 
 function CurrencySelect({ value, onChange, id, disabled, extra = [] }: { value: string; onChange: (v: string) => void; id?: string; disabled?: boolean; extra?: string[] }) {
-  const items = [...new Set([value, ...extra, ...CURRENCIES])];
+  // Rupees first, then the currencies this trip already uses, then the rest.
+  const items = [...new Set([CURRENCIES[0], value, ...extra, ...CURRENCIES])];
+  const label = (c: string) => (
+    <>
+      <span aria-hidden="true">{currencyFlag(c)}</span>
+      {c}
+    </>
+  );
   return (
     <Select value={value} onValueChange={(v) => v && onChange(String(v))} disabled={disabled}>
       <SelectTrigger id={id} className="w-full" aria-label="Currency">
-        <SelectValue />
+        <SelectValue>{(v) => label(String(v ?? value))}</SelectValue>
       </SelectTrigger>
-      <SelectContent className="max-h-72">
+      <SelectContent className="max-h-80">
         {items.map((c) => (
           <SelectItem key={c} value={c}>
-            {c}
+            {label(c)}
           </SelectItem>
         ))}
       </SelectContent>
@@ -125,7 +132,7 @@ export function BudgetPanel() {
             {budget !== null ? <p className="text-[15px]">of {fmtMoney(budget, trip.currency)} budget</p> : null}
           </div>
           {canEdit ? (
-            <div className="w-28 text-foreground">
+            <div className="w-32 shrink-0 text-foreground">
               <CurrencySelect value={trip.currency} onChange={(currency) => dispatch([{ t: "trip.update", patch: { currency } }])} />
             </div>
           ) : null}
@@ -291,20 +298,20 @@ function ExpenseDialog({ expense, onClose }: { expense: Expense | null; onClose:
             <DialogTitle>{expense ? "Edit expense" : "Add expense"}</DialogTitle>
             <DialogDescription>Amounts in other currencies are converted to {trip.currency} for the total.</DialogDescription>
           </DialogHeader>
-          <div className="grid grid-cols-3 gap-4">
-            <div className="col-span-2 space-y-1.5">
+          <div className="grid grid-cols-6 gap-4">
+            <div className="col-span-3 space-y-1.5 sm:col-span-4">
               <Label htmlFor="exp-amount">Amount</Label>
               <Input id="exp-amount" type="number" inputMode="decimal" min="0" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus required />
             </div>
-            <div className="space-y-1.5">
+            <div className="col-span-6 space-y-1.5 sm:col-span-4">
               <Label htmlFor="exp-currency">Currency</Label>
               <CurrencySelect id="exp-currency" value={currency} onChange={setCurrency} extra={[trip.currency]} />
             </div>
-            <div className="col-span-3 space-y-1.5">
+            <div className="col-span-6 space-y-1.5">
               <Label htmlFor="exp-desc">What was it for?</Label>
               <Input id="exp-desc" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} placeholder="e.g. Dinner at Ichiran" />
             </div>
-            <div className="col-span-3 space-y-1.5 sm:col-span-2">
+            <div className="col-span-6 space-y-1.5 sm:col-span-4">
               <Label htmlFor="exp-category">Category</Label>
               <Select items={CATEGORY_ITEMS} value={category} onValueChange={(v) => v && setCategory(v as ExpenseCategory)}>
                 <SelectTrigger id="exp-category" className="w-full">
@@ -319,12 +326,12 @@ function ExpenseDialog({ expense, onClose }: { expense: Expense | null; onClose:
                 </SelectContent>
               </Select>
             </div>
-            <div className="col-span-3 space-y-1.5 sm:col-span-1">
+            <div className="col-span-6 space-y-1.5 sm:col-span-2">
               <Label htmlFor="exp-date">Date</Label>
               <Input id="exp-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             </div>
             {members.length > 1 ? (
-              <div className="col-span-3 space-y-1.5">
+              <div className="col-span-6 space-y-1.5">
                 <Label htmlFor="exp-paid">Paid by</Label>
                 <Select items={memberItems} value={paidBy} onValueChange={(v) => v && setPaidBy(String(v))}>
                   <SelectTrigger id="exp-paid" className="w-full">

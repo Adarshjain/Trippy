@@ -264,7 +264,7 @@ export async function createTrip(user: CurrentUser, input: NewTripInput): Promis
       title: input.title.trim().slice(0, 200) || "Untitled trip",
       startDate,
       endDate,
-      currency: input.currency ?? "USD",
+      currency: input.currency ?? "INR",
       budgetAmount: input.budgetAmount ?? null,
     });
     await tx.insert(tripMembers).values({ tripId, userId: user.id, role: "owner" });

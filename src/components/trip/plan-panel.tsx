@@ -201,17 +201,6 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
       }}
     >
       <div className="space-y-5 px-4 pt-4 pb-28 lg:px-5 lg:pt-3 lg:pb-10">
-        {lists.length ? (
-          <>
-            {lists.map(render)}
-            {canEdit ? (
-              <Button variant="secondary" className="h-10 gap-1.5 px-4 text-sm font-semibold" onClick={addList}>
-                <ListPlus className="size-[18px]" /> Add a list
-              </Button>
-            ) : null}
-            <h2 className="pt-2 font-heading text-xl font-bold tracking-tight">Itinerary</h2>
-          </>
-        ) : null}
         {days.length ? (
           days.map(render)
         ) : (
@@ -226,9 +215,15 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
             {canEdit && !hasDates ? <DateRangePicker start={null} end={null} onChange={setDates} className="h-11" /> : null}
           </div>
         )}
-        {canEdit && !lists.length ? (
-          <Button variant="ghost" className="-ml-2 h-11 gap-1.5 px-3 text-sm font-semibold text-primary-strong hover:text-primary-strong" onClick={addList}>
-            <ListPlus className="size-[18px]" /> Add a list for places without a day
+        {lists.length ? (
+          <>
+            <h2 className="pt-3 font-heading text-xl font-bold tracking-tight">Lists</h2>
+            {lists.map(render)}
+          </>
+        ) : null}
+        {canEdit ? (
+          <Button variant="secondary" className="h-11 gap-1.5 px-4 text-sm font-semibold" onClick={addList}>
+            <ListPlus className="size-[18px]" /> {lists.length ? "Add a list" : "Add a list for places without a day"}
           </Button>
         ) : null}
       </div>
@@ -460,7 +455,7 @@ function SectionCard({
                       key={c}
                       aria-label={`Colour ${c}`}
                       onClick={() => update({ color: c })}
-                      className="grid size-8 place-items-center p-0"
+                      className="grid size-10 min-h-0 place-items-center p-0 md:size-8 md:min-h-0 md:p-0"
                     >
                       <span className={cn("size-5 rounded-full", c === section.color && "ring-2 ring-foreground ring-offset-2 ring-offset-popover")} style={{ backgroundColor: c }} />
                     </DropdownMenuItem>

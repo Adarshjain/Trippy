@@ -76,7 +76,14 @@ export const initials = (name: string) =>
     .map((p) => p[0]?.toUpperCase())
     .join("") || "?";
 
+/** The flag for a currency: its first two letters are the country, except the euro and the X-codes (gold, CFA francs...). */
+export function currencyFlag(code: string): string {
+  const cc = code === "EUR" ? "EU" : code.slice(0, 2).toUpperCase();
+  if (!/^[A-WYZ][A-Z]$/.test(cc)) return "";
+  return String.fromCodePoint(...[...cc].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
+}
+
 export const CURRENCIES = [
-  "USD", "EUR", "GBP", "INR", "JPY", "AUD", "CAD", "CHF", "CNY", "SGD", "HKD", "NZD", "SEK", "NOK", "DKK", "THB",
+  "INR", "USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF", "CNY", "SGD", "HKD", "NZD", "SEK", "NOK", "DKK", "THB",
   "IDR", "MYR", "PHP", "KRW", "MXN", "BRL", "ZAR", "TRY", "PLN", "CZK", "HUF", "ILS", "ISK", "RON", "BGN",
 ];
