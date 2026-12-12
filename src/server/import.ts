@@ -3,7 +3,8 @@ import { generateKeyBetween } from "fractional-indexing";
 import { nanoid } from "nanoid";
 import type { ImportPlan } from "@/lib/import/plan";
 import { eachDay } from "@/lib/trip/ops";
-import { EXPENSE_CATEGORIES, SECTION_COLORS, type Block, type Expense, type ExpenseCategory, type LodgingData, type Section, type TransitData } from "@/lib/trip/types";
+import { EXPENSE_CATEGORIES, SECTION_COLORS, type Block, type Expense, type ExpenseCategory, type FlightData, type LodgingData, type RentalCarData, type Section, type TransitData } from "@/lib/trip/types";
+import { airportByIata } from "./airports";
 import type { CurrentUser } from "./auth";
 import { savePlace } from "./places";
 import { createTrip } from "./trips";
@@ -75,7 +76,7 @@ export async function createTripFromPlan(user: CurrentUser, plan: ImportPlan): P
         if (item.endTime) data.endTime = item.endTime;
         blocks.push({ ...base, type: "place", data });
       } else if (item.type === "reservation") {
-        let data: LodgingData | TransitData;
+        let data: LodgingData | TransitData | FlightData | RentalCarData;
         if (item.kind === "lodging") {
           const lodging: LodgingData = {};
           if (item.name) lodging.name = item.name;
@@ -92,9 +93,37 @@ export async function createTripFromPlan(user: CurrentUser, plan: ImportPlan): P
           if (item.confirmation) lodging.confirmation = item.confirmation;
           if (item.notes) lodging.notes = item.notes;
           data = lodging;
+        } else if (item.kind === "flight") {
+          const flight: FlightData = {};
+          const from = item.fromCode ? airportByIata(item.fromCode) : null;
+          const to = item.toCode ? airportByIata(item.toCode) : null;
+          // An airport we don't know can't go on the map, so it is kept in the notes instead of being dropped.
+          const unknown = (label: string, found: unknown, code?: string, city?: string) =>
+            !found && (code || city) ? `${label}: ${[city, code].filter(Boolean).join(", ")}` : undefined;
+          const notes = [unknown("From", from, item.fromCode, item.from), unknown("To", to, item.toCode, item.to), item.notes].filter(Boolean).join("\n");
+          if (item.carrier) flight.airline = item.carrier;
+          if (item.number) flight.flightNumber = item.number;
+          if (from) flight.from = from;
+          if (to) flight.to = to;
+          if (item.departAt) flight.departAt = item.departAt;
+          if (item.arriveAt) flight.arriveAt = item.arriveAt;
+          if (item.confirmation) flight.confirmation = item.confirmation;
+          if (notes) flight.notes = notes.slice(0, 5000);
+          data = flight;
+        } else if (item.kind === "rentalCar") {
+          const car: RentalCarData = {};
+          if (item.carrier) car.company = item.carrier;
+          if (item.from) car.pickUpLocation = item.from;
+          if (item.to) car.dropOffLocation = item.to;
+          if (item.departAt) car.pickUpAt = item.departAt;
+          if (item.arriveAt) car.dropOffAt = item.arriveAt;
+          if (item.confirmation) car.confirmation = item.confirmation;
+          if (item.notes) car.notes = item.notes;
+          data = car;
         } else {
           const transit: TransitData = {};
           if (item.carrier) transit.carrier = item.carrier;
+          if (item.number) transit.number = item.number;
           if (item.from) transit.from = item.from;
           if (item.to) transit.to = item.to;
           if (item.departAt) transit.departAt = item.departAt;

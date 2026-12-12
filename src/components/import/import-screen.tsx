@@ -42,8 +42,11 @@ function reservationSummary(item: Extract<ImportItem, { type: "reservation" }>):
     const stay = item.checkIn && item.checkOut ? `${fmtShort(item.checkIn)} – ${fmtShort(item.checkOut)}` : item.checkIn ? `Check-in ${fmtShort(item.checkIn)}` : "";
     return [item.name || label, stay].filter(Boolean).join(" · ");
   }
-  const route = item.from && item.to ? `${item.from} → ${item.to}` : item.from || item.to || "";
-  return [item.carrier ? `${label} (${item.carrier})` : label, route].filter(Boolean).join(" · ");
+  const from = item.fromCode || item.from;
+  const to = item.toCode || item.to;
+  const route = from && to ? `${from} → ${to}` : from || to || "";
+  const who = [item.carrier, item.number].filter(Boolean).join(" ");
+  return [who ? `${label} (${who})` : label, route].filter(Boolean).join(" · ");
 }
 
 /** Looks up each named place so it gets a spot on the map. Places that can't be found are kept by name. */

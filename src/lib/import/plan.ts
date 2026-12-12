@@ -29,14 +29,17 @@ const checklistItem = z.object({
   items: z.array(z.object({ text: z.string().max(500), done: z.boolean().optional() })).max(200),
 });
 
+export const RESERVATION_KINDS = ["lodging", "train", "bus", "ferry", "flight", "rentalCar", "cruise"] as const;
 const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/);
 /**
- * A booking. Lodging uses name/placeId/address/lat/lng/checkIn/checkOut; train, bus and ferry
- * use carrier/from/to/departAt/arriveAt. Both use confirmation and notes (plain text).
+ * A booking. Lodging uses name/placeId/address/lat/lng/checkIn/checkOut. Everything else is a journey
+ * with carrier/number/from/to/departAt/arriveAt: for a flight the carrier is the airline and
+ * fromCode/toCode are airport codes; for a rental car the carrier is the company and from/to are the
+ * pick-up and drop-off. All use confirmation and notes (plain text).
  */
 const reservationItem = z.object({
   type: z.literal("reservation"),
-  kind: z.enum(["lodging", "train", "bus", "ferry"]),
+  kind: z.enum(RESERVATION_KINDS),
   name: z.string().max(300).optional(),
   placeId: z.string().max(300).nullable().optional(),
   address: z.string().max(500).optional(),
@@ -45,6 +48,9 @@ const reservationItem = z.object({
   checkIn: day.nullable().optional(),
   checkOut: day.nullable().optional(),
   carrier: z.string().max(200).optional(),
+  number: z.string().max(40).optional(),
+  fromCode: z.string().regex(/^[A-Z]{3}$/).optional(),
+  toCode: z.string().regex(/^[A-Z]{3}$/).optional(),
   from: z.string().max(300).optional(),
   to: z.string().max(300).optional(),
   departAt: localDateTime.nullable().optional(),
@@ -111,7 +117,7 @@ export type ImportItem =
   | { type: "checklist"; title?: string; items: { text: string; done?: boolean }[] }
   | {
       type: "reservation";
-      kind: "lodging" | "train" | "bus" | "ferry";
+      kind: (typeof RESERVATION_KINDS)[number];
       // lodging
       name?: string;
       placeId?: string | null;
@@ -120,8 +126,12 @@ export type ImportItem =
       lng?: number | null;
       checkIn?: string | null; // YYYY-MM-DD
       checkOut?: string | null;
-      // train, bus, ferry
+      // journeys: train, bus, ferry, cruise, flight, rental car
       carrier?: string;
+      number?: string;
+      /** Airport codes, for flights. */
+      fromCode?: string;
+      toCode?: string;
       from?: string;
       to?: string;
       departAt?: string | null; // local "YYYY-MM-DDTHH:mm"

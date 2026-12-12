@@ -134,8 +134,8 @@ describe("Wanderlog import", () => {
           { type: "note", text: { ops: [{ insert: "A note\n" }] } },
         ] },
         { type: "normal", mode: "dayPlan", date: "2027-05-01", heading: "", blocks: [{ type: "checklist", items: [{ text: "Tickets", checked: true }] }] },
-        { type: "flights", mode: "placeList", blocks: [{ type: "flight" }] },
-        { type: "normal", mode: "dayPlan", date: "2027-05-02", heading: "", blocks: [{ type: "train" }] },
+        { type: "attachments", mode: "placeList", blocks: [{ type: "attachment" }] },
+        { type: "normal", mode: "dayPlan", date: "2027-05-02", heading: "", blocks: [{ type: "story" }] },
       ],
     },
   };
@@ -149,7 +149,7 @@ describe("Wanderlog import", () => {
     expect(plan.sections[1].items[0]).toMatchObject({ type: "place", placeId: "ChIJ123", name: "Louvre", lat: 48.86, startTime: "10:00" });
     expect(plan.sections[2].items[0]).toEqual({ type: "checklist", title: undefined, items: [{ text: "Tickets", done: true }] });
     expect(plan.expenses).toHaveLength(1);
-    expect(warnings.sort()).toEqual(["Skipped 1 flights section (not supported by the importer yet).", "Skipped 1 train item (not supported by the importer yet)."]);
+    expect(warnings.sort()).toEqual(["Skipped 1 attachments section (not supported by the importer yet).", "Skipped 1 story item (not supported by the importer yet)."]);
   });
   describe("bookings", () => {
     const place = (name: string, id: string) => ({ name, place_id: id, geometry: { location: { lat: 1.5, lng: 2.5 } }, formatted_address: `${name} street` });
@@ -166,7 +166,7 @@ describe("Wanderlog import", () => {
             { type: "train", carrier: "Rail Co", depart: { place: { name: "Alpha" }, time: "08:15", date: "2027-05-01" }, arrive: { place: { name: "Beta" }, time: "11:40", date: "2027-05-01" }, confirmationNumber: "T9", text: { ops: [{ insert: "\n" }] } },
             { type: "bus", carrier: null, depart: { place: { name: "Beta" }, date: "2027-05-02" }, arrive: {}, confirmationNumber: "" },
             { type: "ferry" },
-            { type: "flight", carrier: "Air" },
+            { type: "attachment" },
           ] },
         ],
       },
@@ -186,14 +186,56 @@ describe("Wanderlog import", () => {
       // A date without a time is kept in the notes rather than given an invented time.
       expect(plan.sections[1].items[1]).toMatchObject({ kind: "bus", from: "Beta", departAt: null, arriveAt: null, carrier: undefined, notes: "Departs on 2027-05-02 (time not set)" });
       expect(plan.sections[1].items[2]).toMatchObject({ kind: "ferry", from: undefined, departAt: null });
-      expect(warnings).toEqual(["Skipped 1 flight item (not supported by the importer yet)."]);
+      expect(warnings).toEqual(["Skipped 1 attachment item (not supported by the importer yet)."]);
       expect(countPlaces(plan)).toBe(0);
     });
     it("drops empty hotel and transit sections", () => {
-      const t = { title: "T", itinerary: { sections: [{ type: "hotels", blocks: [] }, { type: "transit", blocks: [{ type: "cruise" }] }, { type: "normal", mode: "placeList", heading: "A", blocks: [{ type: "note", text: { ops: [{ insert: "x\n" }] } }] }] } };
+      const t = { title: "T", itinerary: { sections: [{ type: "hotels", blocks: [] }, { type: "transit", blocks: [{ type: "story" }] }, { type: "normal", mode: "placeList", heading: "A", blocks: [{ type: "note", text: { ops: [{ insert: "x\n" }] } }] }] } };
       const { plan, warnings } = wanderlogToPlan(t);
       expect(plan.sections.map((s) => s.title)).toEqual(["A"]);
-      expect(warnings).toEqual(["Skipped 1 cruise item (not supported by the importer yet)."]);
+      expect(warnings).toEqual(["Skipped 1 story item (not supported by the importer yet)."]);
+    });
+    it("brings over flights, rental cars and cruises", () => {
+      const port = (name: string) => ({ place: { name }, date: "2027-06-01", time: "17:00" });
+      const t = {
+        title: "T",
+        itinerary: {
+          sections: [
+            { type: "flights", heading: "", blocks: [
+              {
+                type: "flight", flightInfo: { airline: { iata: "6e", name: "IndiGo" }, number: 5321 },
+                depart: { type: "depart", airport: { iata: "MAA", cityName: "Chennai" }, date: "2027-05-01", time: "06:15" },
+                arrive: { type: "arrive", airport: { iata: "GOI", cityName: "Goa" }, date: "2027-05-01T00:00:00.000Z", time: "2027-05-01T07:50:00" },
+                confirmationNumber: " QX7K2P ", travelerNames: ["Ann"], text: { ops: [{ insert: "Window seat\n" }] },
+              },
+              { type: "flight", flightInfo: { airline: { iata: "AI" }, number: "AI 101" }, depart: { airport: null, date: "2027-05-09", time: null }, arrive: {} },
+            ] },
+            { type: "rentalCars", heading: "Wheels", blocks: [
+              { type: "rentalCar", pickUp: { place: { name: "Goa Airport desk" }, date: "2027-05-01", time: "09:00" }, dropOff: { place: { formatted_address: "Panaji, Goa" }, date: "2027-05-04", time: "18:30:00" }, confirmationNumber: "RC1" },
+            ] },
+            { type: "cruise", heading: "", blocks: [
+              { type: "cruise", shipName: "Sea Star", cruiseLine: "Blue Line", voyageNumber: "V12", depart: port("Mumbai"), arrive: { place: { name: "Kochi" }, date: "2027-06-04" }, portsOfCall: [port("Goa"), port("Mangaluru"), {}] },
+            ] },
+            { type: "normal", mode: "dayPlan", date: "2027-05-01", heading: "", blocks: [{ type: "flight", flightInfo: { number: "" } }] },
+          ],
+        },
+      };
+      const { plan, warnings } = wanderlogToPlan(t);
+      expect(warnings).toEqual([]);
+      expect(importPlanSchema.safeParse(plan).success).toBe(true);
+      expect(plan.sections.map((s) => [s.kind, s.title, s.items.length])).toEqual([["list", "Flights", 2], ["list", "Wheels", 1], ["list", "Cruises", 1], ["day", "", 1]]);
+      expect(plan.sections[0].items[0]).toEqual({
+        type: "reservation", kind: "flight", carrier: "IndiGo", number: "6E 5321", fromCode: "MAA", toCode: "GOI", from: "Chennai", to: "Goa",
+        departAt: "2027-05-01T06:15", arriveAt: "2027-05-01T07:50", confirmation: "QX7K2P", notes: "Traveler names: Ann\nWindow seat",
+      });
+      // No airports and no time: the number and date still come over, the date in the notes.
+      expect(plan.sections[0].items[1]).toMatchObject({ kind: "flight", carrier: undefined, number: "AI 101", fromCode: undefined, departAt: null, arriveAt: null, notes: "Departs on 2027-05-09 (time not set)" });
+      expect(plan.sections[1].items[0]).toMatchObject({ kind: "rentalCar", from: "Goa Airport desk", to: "Panaji, Goa", departAt: "2027-05-01T09:00", arriveAt: "2027-05-04T18:30", confirmation: "RC1", notes: undefined });
+      expect(plan.sections[2].items[0]).toMatchObject({
+        kind: "cruise", carrier: "Blue Line", number: "V12", from: "Mumbai", to: "Kochi", departAt: "2027-06-01T17:00", arriveAt: null,
+        notes: "Ship: Sea Star\nStopping in Goa, Mangaluru\nArrives on 2027-06-04 (time not set)",
+      });
+      expect(plan.sections[3].items[0]).toMatchObject({ type: "reservation", kind: "flight", number: undefined });
     });
   });
   it("reads the trip out of a saved page", () => {
