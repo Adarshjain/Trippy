@@ -156,7 +156,7 @@ function Editor({ maps }: { maps: MapConfig }) {
         <div className={cn("flex flex-col lg:h-dvh lg:overflow-hidden", tab === "map" ? "h-dvh overflow-hidden" : "min-h-dvh")}>
           {tab !== "plan" ? <TripTopBar /> : null}
           <div className="flex min-h-0 flex-1">
-            <div className={cn("relative flex min-w-0 flex-col lg:w-[min(46%,40rem)] lg:shrink-0", !desktop && tab === "map" ? "hidden" : "flex-1 lg:flex-none")}>
+            <div className={cn("relative flex min-w-0 flex-col lg:w-[55%] lg:shrink-0", !desktop && tab === "map" ? "hidden" : "flex-1 lg:flex-none")}>
               {tab === "plan" ? <TripTopBar floating shown={scrolled} /> : null}
               <main
                 ref={scroller}

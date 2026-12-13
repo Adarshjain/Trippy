@@ -6,7 +6,7 @@ import { cn } from "cn";
 import type { CoverPhoto, TripCover as Cover } from "@/lib/trip/types";
 
 /**
- * What sits at the top of a trip: a photo of the place (from Unsplash or Wikimedia Commons, with its author credited),
+ * What sits at the top of a trip: a photo of the place (from Unsplash or Wikimedia Commons),
  * or, when there is none, a flat drawn scene picked from the trip's name, and otherwise from its id
  * so it never changes between visits.
  */
@@ -44,7 +44,6 @@ export function tripMoment(startDate: string | null, endDate: string | null, tod
   return { label: "Memories", tone: "past" };
 }
 
-const withUtm = (url: string) => `${url}${url.includes("?") ? "&" : "?"}utm_source=trippy&utm_medium=referral`;
 
 /** An Unsplash image address cropped to the size we show it at. Wikimedia ones are already 1600px wide and stay as they are. */
 function sized(photo: CoverPhoto, w: number, h: number) {
@@ -113,49 +112,6 @@ export function TripBackdrop({ cover }: { cover?: Cover | null }) {
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img key={photo.id} src={sized(photo, 160, 160)} alt="" decoding="async" onError={() => setFailedId(photo.id)} />
     </div>
-  );
-}
-
-/**
- * "Photo: Name / Unsplash", linking to both, as Unsplash asks; or "Photo: Name / Wikimedia Commons (licence)",
- * linking to the file page. Renders nothing for a drawn scene.
- */
-export function CoverCredit({ cover, className }: { cover?: Cover | null; className?: string }) {
-  const photo = coverPhoto(cover);
-  if (!photo) return null;
-  const link = "rounded-sm underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none";
-  if (photo.source === "wikimedia") {
-    return (
-      <span
-        className={cn(
-          "inline-flex max-w-full items-center gap-1 rounded-full bg-[rgb(16_24_40/0.72)] px-2 py-[3px] text-[11px] leading-4 font-medium text-white",
-          className,
-        )}
-      >
-        <a href={photo.pageUrl} target="_blank" rel="noreferrer" className={cn(link, "truncate")}>
-          Photo: {photo.author} / Wikimedia Commons{photo.license ? ` (${photo.license})` : ""}
-        </a>
-      </span>
-    );
-  }
-  return (
-    <span
-      className={cn(
-        "inline-flex max-w-full items-center gap-1 rounded-full bg-[rgb(16_24_40/0.72)] px-2 py-[3px] text-[11px] leading-4 font-medium text-white",
-        className,
-      )}
-    >
-      <span className="truncate">
-        Photo:{" "}
-        <a href={withUtm(photo.authorUrl)} target="_blank" rel="noreferrer" className={link}>
-          {photo.author}
-        </a>
-      </span>
-      <span aria-hidden="true">/</span>
-      <a href={withUtm("https://unsplash.com/")} target="_blank" rel="noreferrer" className={link}>
-        Unsplash
-      </a>
-    </span>
   );
 }
 

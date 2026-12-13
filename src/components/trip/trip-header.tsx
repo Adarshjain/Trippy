@@ -9,7 +9,7 @@ import { cn } from "cn";
 import { DateRangePicker } from "@/components/app/date-range-picker";
 import { Logo, LogoMark } from "@/components/app/logo";
 import { PeopleStack } from "@/components/app/people-stack";
-import { CoverCredit, coverPhoto, TripCover, tripMoment } from "@/components/app/trip-cover";
+import { coverPhoto, TripCover, tripMoment } from "@/components/app/trip-cover";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -374,7 +374,6 @@ export function TripBanner() {
 
       <div className="absolute inset-x-3 top-[calc(max(0.75rem,env(safe-area-inset-top))+48px)] flex items-start justify-between gap-2 lg:top-2.5">
         <SaveStatus quiet className="rounded-full bg-[rgb(16_24_40/0.72)] px-2 py-[3px] text-[11px] leading-4 font-medium text-white empty:hidden lg:hidden" />
-        <CoverCredit cover={cover} className="ml-auto min-w-0" />
       </div>
 
       <div className="absolute inset-x-4 bottom-3.5 flex flex-col gap-[3px] text-white lg:inset-x-[18px] lg:gap-1">

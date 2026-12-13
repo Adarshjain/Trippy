@@ -11,7 +11,7 @@ import { useLatest } from "@/lib/client/hooks";
 import { DateRangePicker } from "@/components/app/date-range-picker";
 import { Logo } from "@/components/app/logo";
 import { PeopleStack } from "@/components/app/people-stack";
-import { CoverCredit, coverPhoto, sceneFor, TripCover, tripMoment } from "@/components/app/trip-cover";
+import { coverPhoto, sceneFor, TripCover, tripMoment } from "@/components/app/trip-cover";
 import { UserMenu, type Viewer } from "@/components/app/user-menu";
 import {
   AlertDialog,
@@ -139,7 +139,6 @@ export function TripFeed({ user, initialTrips }: { user: Viewer; initialTrips: T
           ) : null}
         </div>
         <div className="flex flex-col items-end gap-1.5">
-          <CoverCredit cover={t.cover} className="relative z-10 max-w-full" />
           <div className="flex w-full flex-col gap-1 rounded-[16px] border border-white/20 bg-[rgb(16_24_40/0.42)] px-3.5 pt-2.5 pb-3 text-white shadow-[0_4px_18px_rgb(0_0_0/0.18)] backdrop-blur-md backdrop-saturate-150 lg:rounded-[18px] lg:px-4">
             <h3 className="font-heading text-xl leading-tight font-bold tracking-tight lg:text-[22px]">
               <Link href={`/trip/${t.id}`} className="line-clamp-2 outline-none">
@@ -152,7 +151,7 @@ export function TripFeed({ user, initialTrips }: { user: Viewer; initialTrips: T
             </div>
           </div>
         </div>
-        {/* Makes the whole card open the trip. It can't be stretched from the title: the frosted panel would clip it. The credit and menu sit above it. */}
+        {/* Makes the whole card open the trip. It can't be stretched from the title: the frosted panel would clip it. The menu sits above it. */}
         <Link href={`/trip/${t.id}`} aria-hidden tabIndex={-1} className="absolute inset-0 z-[5]" />
         {canEdit(t.role) ? (
           <DropdownMenu>
@@ -217,7 +216,18 @@ export function TripFeed({ user, initialTrips }: { user: Viewer; initialTrips: T
               {newTripButton}
             </>
           )}
-          <UserMenu user={user} />
+          <UserMenu user={user}>
+            {showingTrash ? null : (
+              <>
+                <DropdownMenuItem onClick={() => router.push("/import")}>
+                  <Download /> Import a trip
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={openTrash}>
+                  <Trash2 /> Trash
+                </DropdownMenuItem>
+              </>
+            )}
+          </UserMenu>
         </div>
       </header>
 
@@ -298,15 +308,6 @@ export function TripFeed({ user, initialTrips }: { user: Viewer; initialTrips: T
                 ) : null}
               </div>
             )}
-
-            <div className="mt-8 flex flex-wrap justify-center gap-1">
-              <Button variant="ghost" nativeButton={false} render={<Link href="/import" />} className="h-11 px-4 text-muted-foreground sm:hidden">
-                <Download /> Import a trip
-              </Button>
-              <Button variant="ghost" className="h-11 px-4 text-muted-foreground" onClick={openTrash}>
-                <Trash2 /> Trash
-              </Button>
-            </div>
           </>
         )}
       </main>

@@ -7,7 +7,7 @@ import { getDb, schema } from "./db";
 
 /**
  * Trip cover photos come from Unsplash when UNSPLASH_ACCESS_KEY is set, and otherwise (or when Unsplash
- * finds nothing) from Wikimedia Commons, which needs no key. Either way the author is credited next to the photo.
+ * finds nothing) from Wikimedia Commons, which needs no key. The author is kept with the photo but not shown: this is a personal app.
  */
 const { trips } = schema;
 

@@ -279,7 +279,7 @@ export interface TripSnapshot extends TripDoc {
 /** Day and list colours. All dark enough for white numbers on top. */
 export const SECTION_COLORS = ["#0a7c8c", "#c9452c", "#a16207", "#2a7d63", "#3b6fd4", "#7c5cd6", "#c2377a", "#44567a"];
 
-/** A cover photo from Unsplash or Wikimedia Commons. Shown hotlinked, with the author credited. */
+/** A cover photo from Unsplash or Wikimedia Commons. Shown hotlinked. */
 export interface CoverPhoto {
   kind: "photo";
   /** Where it came from. Absent means Unsplash (photos saved before Wikimedia was added). */

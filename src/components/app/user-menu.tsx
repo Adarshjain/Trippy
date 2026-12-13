@@ -25,7 +25,8 @@ export interface Viewer {
   image: string | null;
 }
 
-export function UserMenu({ user }: { user: Viewer }) {
+/** The account menu. `children` are extra menu items for the page it is on, shown above the settings. */
+export function UserMenu({ user, children }: { user: Viewer; children?: React.ReactNode }) {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
   const signOut = async () => {
@@ -52,6 +53,12 @@ export function UserMenu({ user }: { user: Viewer }) {
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
+        {children ? (
+          <>
+            <DropdownMenuGroup>{children}</DropdownMenuGroup>
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
         <DropdownMenuGroup>
           <DropdownMenuLabel>Appearance</DropdownMenuLabel>
           <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={(v) => setTheme(String(v))}>
