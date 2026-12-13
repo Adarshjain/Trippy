@@ -126,6 +126,12 @@ export async function createTripFromPlan(user: CurrentUser, plan: ImportPlan): P
           if (item.number) transit.number = item.number;
           if (item.from) transit.from = item.from;
           if (item.to) transit.to = item.to;
+          // A stop the source knew as a place keeps its spot on the map, like one picked from the search.
+          for (const [key, name, stop] of [["fromPlaceId", item.from, item.fromPlace], ["toPlaceId", item.to, item.toPlace]] as const) {
+            if (!name || !stop) continue;
+            transit[key] = stop.placeId;
+            await savePlace({ id: stop.placeId, name: stop.name, address: stop.address ?? null, lat: stop.lat ?? null, lng: stop.lng ?? null, details: null }, { fetched: false });
+          }
           if (item.departAt) transit.departAt = item.departAt;
           if (item.arriveAt) transit.arriveAt = item.arriveAt;
           if (item.confirmation) transit.confirmation = item.confirmation;

@@ -29,13 +29,24 @@ const checklistItem = z.object({
   items: z.array(z.object({ text: z.string().max(500), done: z.boolean().optional() })).max(200),
 });
 
+/** A station, stop or port the source already knew as a place on the map. */
+const stopPlace = z.object({
+  placeId: z.string().min(1).max(300),
+  name: z.string().min(1).max(300),
+  address: z.string().max(500).nullable().optional(),
+  lat: z.number().min(-90).max(90).nullable().optional(),
+  lng: z.number().min(-180).max(180).nullable().optional(),
+});
+export type ImportStop = z.infer<typeof stopPlace>;
+
 export const RESERVATION_KINDS = ["lodging", "train", "bus", "ferry", "flight", "rentalCar", "cruise"] as const;
 const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/);
 /**
  * A booking. Lodging uses name/placeId/address/lat/lng/checkIn/checkOut. Everything else is a journey
  * with carrier/number/from/to/departAt/arriveAt: for a flight the carrier is the airline and
  * fromCode/toCode are airport codes; for a rental car the carrier is the company and from/to are the
- * pick-up and drop-off. All use confirmation and notes (plain text).
+ * pick-up and drop-off. A train, bus or ferry can also say where its two stops are on the map
+ * (fromPlace/toPlace). All use confirmation and notes (plain text).
  */
 const reservationItem = z.object({
   type: z.literal("reservation"),
@@ -53,6 +64,8 @@ const reservationItem = z.object({
   toCode: z.string().regex(/^[A-Z]{3}$/).optional(),
   from: z.string().max(300).optional(),
   to: z.string().max(300).optional(),
+  fromPlace: stopPlace.nullable().optional(),
+  toPlace: stopPlace.nullable().optional(),
   departAt: localDateTime.nullable().optional(),
   arriveAt: localDateTime.nullable().optional(),
   confirmation: z.string().max(200).optional(),
@@ -134,6 +147,9 @@ export type ImportItem =
       toCode?: string;
       from?: string;
       to?: string;
+      /** Where a train, bus or ferry stop is on the map, when the source knew. */
+      fromPlace?: ImportStop | null;
+      toPlace?: ImportStop | null;
       departAt?: string | null; // local "YYYY-MM-DDTHH:mm"
       arriveAt?: string | null;
       // both

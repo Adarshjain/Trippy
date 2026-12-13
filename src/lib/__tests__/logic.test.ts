@@ -163,7 +163,7 @@ describe("Wanderlog import", () => {
             { type: "place", place: {} },
           ] },
           { type: "transit", mode: "placeList", heading: "", blocks: [
-            { type: "train", carrier: "Rail Co", depart: { place: { name: "Alpha" }, time: "08:15", date: "2027-05-01" }, arrive: { place: { name: "Beta" }, time: "11:40", date: "2027-05-01" }, confirmationNumber: "T9", text: { ops: [{ insert: "\n" }] } },
+            { type: "train", carrier: "Rail Co", depart: { place: place("Alpha", "s1"), time: "08:15", date: "2027-05-01" }, arrive: { place: { name: "Beta" }, time: "11:40", date: "2027-05-01" }, confirmationNumber: "T9", text: { ops: [{ insert: "\n" }] } },
             { type: "bus", carrier: null, depart: { place: { name: "Beta" }, date: "2027-05-02" }, arrive: {}, confirmationNumber: "" },
             { type: "ferry" },
             { type: "attachment" },
@@ -183,6 +183,8 @@ describe("Wanderlog import", () => {
       expect(plan.sections[1].items[0]).toMatchObject({
         kind: "train", carrier: "Rail Co", from: "Alpha", to: "Beta", departAt: "2027-05-01T08:15", arriveAt: "2027-05-01T11:40", confirmation: "T9", notes: undefined,
       });
+      // A stop that was picked as a place keeps its spot on the map; one that is only a name has none.
+      expect(plan.sections[1].items[0]).toMatchObject({ fromPlace: { placeId: "s1", name: "Alpha", address: "Alpha street", lat: 1.5, lng: 2.5 }, toPlace: null });
       // A date without a time is kept in the notes rather than given an invented time.
       expect(plan.sections[1].items[1]).toMatchObject({ kind: "bus", from: "Beta", departAt: null, arriveAt: null, carrier: undefined, notes: "Departs on 2027-05-02 (time not set)" });
       expect(plan.sections[1].items[2]).toMatchObject({ kind: "ferry", from: undefined, departAt: null });

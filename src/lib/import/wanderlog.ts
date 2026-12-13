@@ -1,6 +1,6 @@
 import { deltaToDoc, docToText } from "../rich";
 import { extractJsonObject, ImportError } from "./ai";
-import type { ImportItem, ImportPlan, ImportResult, ImportSection } from "./plan";
+import type { ImportItem, ImportPlan, ImportResult, ImportSection, ImportStop } from "./plan";
 
 /**
  * Wanderlog import. A Wanderlog trip page (a share link, or a page you saved from your browser
@@ -111,10 +111,16 @@ const stamp = (e: End) => (e.date && e.time ? `${e.date}T${e.time}` : null);
 const lost = (label: string, e: End) =>
   e.date && !e.time ? `${label} on ${e.date} (time not set)` : !e.date && e.time ? `${label} at ${e.time} (date not set)` : undefined;
 /** One end of a journey that happens at a place: a station, a port, a rental desk. */
-function placeEnd(v: unknown): End & { place: string } {
+function placeEnd(v: unknown): End & { place: string; spot: ImportStop | null } {
   const e = isObj(v) ? v : {};
   const p = isObj(e.place) ? e.place : {};
-  return { place: str(p.name).trim() || str(p.formatted_address).trim(), date: dayOf(e.date), time: timeOf(e.time) };
+  const address = str(p.formatted_address).trim() || str(p.vicinity).trim();
+  const place = str(p.name).trim() || address;
+  const id = str(p.place_id).trim();
+  const loc = isObj(p.geometry) && isObj(p.geometry.location) ? p.geometry.location : null;
+  // The place it was picked as, so the stop keeps its spot on the map.
+  const spot = id && place ? { placeId: id, name: place, address: address || null, lat: loc ? num(loc.lat) : null, lng: loc ? num(loc.lng) : null } : null;
+  return { place, spot, date: dayOf(e.date), time: timeOf(e.time) };
 }
 const travelers = (b: Any) => {
   const names = Array.isArray(b.travelerNames) ? (b.travelerNames as unknown[]).map(str).filter(Boolean) : [];
@@ -130,6 +136,8 @@ function transitItem(b: Any, kind: "train" | "bus" | "ferry"): ImportItem {
     carrier: str(b.carrier).trim() || undefined,
     from: dep.place || undefined,
     to: arr.place || undefined,
+    fromPlace: dep.spot,
+    toPlace: arr.spot,
     departAt: stamp(dep),
     arriveAt: stamp(arr),
     confirmation: str(b.confirmationNumber).trim() || undefined,
