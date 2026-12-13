@@ -742,7 +742,7 @@ function ReservationBlock({ block, editable, patch, controls }: InnerProps) {
         <Attachments blockId={block.id} editable={editable} />
       </div>
       {controls}
-      {editing ? <ReservationDialog type={type} initial={block.data} open onOpenChange={setEditing} onSave={(data) => patch(data)} /> : null}
+      {editing ? <ReservationDialog type={type} initial={block.data} blockId={block.id} open onOpenChange={setEditing} onSave={(data) => patch(data)} /> : null}
     </div>
   );
 }
@@ -818,6 +818,7 @@ function DayBookingRow({ booking, open, onToggle }: { booking: DayBooking; open:
         <ReservationDialog
           type={type}
           initial={block.data}
+          blockId={block.id}
           open
           onOpenChange={setEditing}
           onSave={(data) => dispatch([{ t: "block.update", id: block.id, patch: { data } }])}

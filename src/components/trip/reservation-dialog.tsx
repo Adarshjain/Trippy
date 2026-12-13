@@ -16,10 +16,11 @@ import { useDebounced } from "@/lib/client/hooks";
 import { fmtDateTime, fmtTime } from "@/lib/format";
 import { parseFlightNumber, type Airline, type FlightLookup, type TrainLookup } from "@/lib/trip/lookup";
 import type { Airport, Cost, ReservationType } from "@/lib/trip/types";
+import { Attachments, attachWhenSaved, PendingAttachments } from "./attachments";
 import { CostFields, parseCost } from "./money";
 import { PlaceSearch, type PickedPlace } from "./place-search";
 import { RESERVATION_META } from "./reservations";
-import { useTrip } from "./store";
+import { useTrip, useTripStore } from "./store";
 
 type Field =
   | { key: string; label: string; kind: "text" | "date" | "datetime"; placeholder?: string; half?: boolean }
@@ -102,13 +103,19 @@ export function ReservationDialog({
   onSave,
   defaultDate = null,
   bias = null,
+  blockId,
 }: {
   type: ReservationType;
   initial: Record<string, unknown> | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Receives every field; empty ones are null so they clear any previous value. */
-  onSave: (data: Record<string, unknown>) => void;
+  /**
+   * Receives every field; empty ones are null so they clear any previous value.
+   * For a new booking it returns the id of the block it made, so files chosen in the form can be attached to it.
+   */
+  onSave: (data: Record<string, unknown>) => string | void;
+  /** The booking being edited. Files attached in the form go straight onto it. */
+  blockId?: string;
   /** The day the booking is being added to, used to pre-fill dates. */
   defaultDate?: string | null;
   /** Where to look first when searching for a hotel or restaurant. */
@@ -117,6 +124,11 @@ export function ReservationDialog({
   const tripCurrency = useTrip((s) => s.trip.currency);
   const mergePlaces = useTrip((s) => s.mergePlaces);
   const places = useTrip((s) => s.places);
+  const store = useTripStore();
+  // Uploading needs edit rights; someone who can only suggest fills in the form without files.
+  const canAttach = useTrip((s) => s.canEdit);
+  /** Files chosen for a booking that doesn't exist yet. */
+  const [pending, setPending] = useState<File[]>([]);
   const [values, setValues] = useState<Record<string, unknown>>(() => initial ?? startingValues(type, defaultDate));
   const initialCost = (initial?.cost as Cost | null | undefined) ?? null;
   const [amount, setAmount] = useState(initialCost ? String(initialCost.amount) : "");
@@ -217,7 +229,8 @@ export function ReservationDialog({
       data.toPlaceId = (data.to && str(values.toPlaceId)) || null;
     }
     data.cost = parseCost(amount, currency);
-    onSave(data);
+    const created = onSave(data);
+    if (created && pending.length) void attachWhenSaved(store, created, pending);
     onOpenChange(false);
   };
 
@@ -438,6 +451,13 @@ export function ReservationDialog({
                 <Label htmlFor="res-notes">Notes</Label>
                 <Textarea id="res-notes" rows={2} value={str(values.notes)} onChange={(e) => set("notes", e.target.value)} maxLength={2000} />
               </div>
+            </div>
+          ) : null}
+
+          {canAttach ? (
+            <div className="space-y-1.5">
+              <p className="text-sm font-medium">Ticket or confirmation</p>
+              {blockId ? <Attachments blockId={blockId} editable /> : <PendingAttachments files={pending} onChange={setPending} />}
             </div>
           ) : null}
 

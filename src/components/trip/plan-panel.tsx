@@ -262,12 +262,14 @@ export function PlanPanel({ views, markers }: { views: SectionView[]; markers: M
         section: { id: sectionId, kind: "list", title: BOOKINGS_LIST, date: null, position: positionAtEnd(listSections), note: null, color: SECTION_COLORS[7], travelMode: "drive" },
       });
     }
+    const id = newId();
     ops.push({
       t: "block.create",
-      block: { id: newId(), sectionId, type, position: positionAtEnd(blocksOf(s.blocks, sectionId)), data, createdBy: s.userId },
+      block: { id, sectionId, type, position: positionAtEnd(blocksOf(s.blocks, sectionId)), data, createdBy: s.userId },
     });
     dispatch(ops);
     toast.success(`${RESERVATION_META[type].label} added`, { description: "It is kept in the Bookings list and shown on its days." });
+    return id;
   };
   const bookingCount = useMemo(() => {
     const n: Partial<Record<ReservationType, number>> = {};
@@ -933,7 +935,7 @@ function SectionCard({
           onOpenChange={(o) => !o && setAdding(null)}
           onSave={(data) => {
             const clean = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== null));
-            addBlock(adding, clean);
+            return addBlock(adding, clean);
           }}
         />
       ) : null}
