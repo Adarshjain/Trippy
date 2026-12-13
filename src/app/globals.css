@@ -89,16 +89,21 @@
   --card-solid: #ffffff;
   --popover-solid: #fffdf8;
   --secondary-solid: #f3ecdc;
-  --card: rgb(255 255 255 / 0.55);
+  --card: rgb(255 255 255 / 0.62);
   --card-foreground: #1b2738;
-  --popover: rgb(255 253 248 / 0.78);
+  --popover: rgb(255 253 248 / 0.86);
   --popover-foreground: #1b2738;
-  --sheet: rgb(255 253 248 / 0.8);
-  /* The light edge of a pane of glass, the fill of a chip that sits inside one, and how far the backdrop is washed out. */
+  --sheet: rgb(255 253 248 / 0.88);
+  /* The light edge of a pane of glass and the fill of a chip that sits inside one. */
   --glass-line: rgb(255 255 255 / 0.7);
   --glass-inset: rgb(243 236 220 / 0.7);
-  --glass-veil: rgb(253 249 240 / 0.42);
-  --glass-dim: 1;
+  /*
+   * How a trip's photo is evened out behind the glass. Whatever the photo, it ends up in a narrow band of
+   * brightness (light here, dark after sunset) so text keeps at least 4.5:1 on it; its colour is turned back up afterwards.
+   */
+  --glass-photo: contrast(0.25) brightness(1.55) saturate(6.5);
+  --glass-wash-cover: 30%;
+  --glass-veil: rgb(253 249 240 / 0.5);
   --primary: #0a7c8c;
   --primary-foreground: #ffffff;
   /* Teal tint for selected things, and the darker teal that is readable on it. */
@@ -107,7 +112,7 @@
   --secondary: rgb(255 255 255 / 0.45);
   --secondary-foreground: #1b2738;
   --muted: #f5efe2;
-  --muted-foreground: #5a6678;
+  --muted-foreground: #4a566a;
   --accent: #dff2f1;
   --accent-foreground: #075e6b;
   --destructive: #c0341d;
@@ -141,11 +146,11 @@
 .dark {
   --background: #111a2e;
   --foreground: #f5f1e8;
-  --card: rgb(26 37 64 / 0.5);
+  --card: rgb(26 37 64 / 0.58);
   --card-foreground: #f5f1e8;
-  --popover: rgb(30 42 72 / 0.78);
+  --popover: rgb(30 42 72 / 0.86);
   --popover-foreground: #f5f1e8;
-  --sheet: rgb(26 37 64 / 0.8);
+  --sheet: rgb(26 37 64 / 0.88);
   --primary: #56d6d6;
   --primary-foreground: #0b2530;
   --primary-soft: #17404a;
@@ -153,7 +158,7 @@
   --secondary: rgb(255 255 255 / 0.1);
   --secondary-foreground: #f5f1e8;
   --muted: #212d4a;
-  --muted-foreground: #a9b4c8;
+  --muted-foreground: #bcc5d6;
   --accent: #1c3a48;
   --accent-foreground: #9fe8e6;
   --destructive: #ff8a75;
@@ -185,8 +190,9 @@
   --secondary-solid: #243150;
   --glass-line: rgb(255 255 255 / 0.14);
   --glass-inset: rgb(36 49 80 / 0.7);
-  --glass-veil: rgb(13 20 38 / 0.52);
-  --glass-dim: 0.8;
+  --glass-photo: contrast(0.3) brightness(0.62) saturate(6);
+  --glass-wash-cover: 45%;
+  --glass-veil: rgb(13 20 38 / 0.3);
 }
 
 @layer base {
@@ -246,7 +252,7 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: color-mix(in oklab, var(--background) 30%, transparent);
+    background: color-mix(in oklab, var(--background) var(--glass-wash-cover), transparent);
   }
   .backdrop-wash {
     position: absolute;
@@ -271,13 +277,13 @@
     object-fit: cover;
     transform: scale(4);
     transform-origin: 0 0;
-    filter: blur(12px) saturate(1.5) brightness(var(--glass-dim));
+    filter: blur(12px) var(--glass-photo);
     will-change: transform;
   }
 }
 
-/* No glass for people who asked for less transparency, or where the browser can't blur. */
-@media (prefers-reduced-transparency: reduce) {
+/* No glass for people who asked for less transparency or more contrast, or where the browser can't blur. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root,
   .dark {
     --card: var(--card-solid);
@@ -289,6 +295,19 @@
   }
   .backdrop {
     display: none;
+  }
+}
+/* More contrast also means stronger secondary text and firmer edges. */
+@media (prefers-contrast: more) {
+  :root {
+    --muted-foreground: #364152;
+    --border: #b9ad94;
+    --input: #a3967b;
+  }
+  .dark {
+    --muted-foreground: #d6dce8;
+    --border: #55648a;
+    --input: #6b7ba3;
   }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {

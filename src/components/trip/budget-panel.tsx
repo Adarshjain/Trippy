@@ -188,7 +188,7 @@ export function BudgetPanel() {
             {budget !== null ? <p className="text-[15px]">of {fmtMoney(budget, trip.currency)} budget</p> : null}
           </div>
           {canEdit ? (
-            <div className="w-32 shrink-0 text-foreground">
+            <div className="w-32 shrink-0 text-foreground dark:[&_[data-slot=select-trigger]]:bg-card">
               <CurrencySelect value={trip.currency} onChange={(currency) => dispatch([{ t: "trip.update", patch: { currency } }])} />
             </div>
           ) : null}
@@ -233,11 +233,11 @@ export function BudgetPanel() {
           )
         ) : null}
         {unconverted ? (
-          <p className="text-[13px] text-primary-foreground/85">
+          <p className="text-[13px]">
             {unconverted} {unconverted === 1 ? "expense isn't" : "expenses aren't"} in the total because no exchange rate to {trip.currency} is available right now.
           </p>
         ) : foreign && fx ? (
-          <p className="text-[13px] text-primary-foreground/85">Other currencies converted at European Central Bank rates from {fmtShort(fx.day)}.</p>
+          <p className="text-[13px]">Other currencies converted at European Central Bank rates from {fmtShort(fx.day)}.</p>
         ) : null}
       </section>
 

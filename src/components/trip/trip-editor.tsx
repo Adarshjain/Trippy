@@ -167,7 +167,7 @@ function Editor({ maps }: { maps: MapConfig }) {
                   <TripBanner />
                 </div>
                 <div className="sticky top-0 z-20 hidden px-5 pt-3.5 pb-2 backdrop-blur-xl lg:flex" role="tablist" aria-label="Trip sections">
-                  <div className="flex gap-1 rounded-full bg-secondary p-[5px]">
+                  <div className="flex gap-1 rounded-full bg-card p-[5px]">
                     {TABS.filter((t) => t.id !== "map").map((t) => {
                       const active = section === t.id;
                       return (
@@ -212,7 +212,7 @@ function Editor({ maps }: { maps: MapConfig }) {
             className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 flex justify-center lg:hidden"
             aria-label="Trip sections"
           >
-            <div className="pointer-events-auto flex gap-0.5 glass-blur rounded-full border bg-card p-1 shadow-[0_6px_24px_rgb(27_39_56/0.22)]">
+            <div className="pointer-events-auto flex gap-0.5 glass-blur rounded-full border border-(--glass-line) bg-(--popover) p-1 shadow-[0_6px_24px_rgb(27_39_56/0.22)]">
               {TABS.map((t) => {
                 const active = tab === t.id;
                 return (
